@@ -438,7 +438,10 @@ u16 txt_px(u16 x, u16 y, u8 *row, u8 *pitch) {
         if (x >= 24) {
             *row = y;
             *pitch = 5;
-            return 176 + (x - 24) * 5;
+            /* one pixel in from the map: the glyphs use the left four of
+               their five columns, so a line still ends at x 255, and a
+               white wall at the map's right edge no longer touches text */
+            return 177 + (x - 24) * 5;
         }
         *pitch = 8;
         if (y == 0)
