@@ -237,10 +237,10 @@ void DrawFancyRecord(short centered) {
 
     // stuff
     row = 10;
-    ZNum(1, row, Player[rosNum][15]);  ZPrint(4, row, "\003" "Tor");
-    ZNum(8, row, Player[rosNum][37]);  ZPrint(11, row, "\003" "Pow");
-    ZNum(15, row, Player[rosNum][38]); ZPrint(18, row, "\003" "Gem");
-    ZNum(22, row, Player[rosNum][39]); ZPrint(25, row, "\003" "Key");
+    ZPrint(1, row, "\003" "Tor");  ZNum(5, row, Player[rosNum][15]);
+    ZPrint(8, row, "\003" "Gem");  ZNum(12, row, Player[rosNum][37]);
+    ZPrint(15, row, "\003" "Key"); ZNum(19, row, Player[rosNum][38]);
+    ZPrint(22, row, "\003" "Pow"); ZNum(26, row, Player[rosNum][39]);
     row++;
     s[0] = 0;
     {
@@ -329,7 +329,12 @@ void DoStats(short chnum) {
     gUpdateWhere = updateStore;
     pix_clear(0, 0, 176, 176);
     ClearTiles();
-    DrawMap(xpos, ypos);
+    if (Party[3] == 1)
+        DrawDungeon();
+    else if (Party[3] == 0x80)
+        DrawTiles();            /* combat: TileArray holds the field */
+    else
+        DrawMap(xpos, ypos);
 }
 
 /* ------------------------------------------------------------------ */

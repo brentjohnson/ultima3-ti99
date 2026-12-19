@@ -2207,7 +2207,7 @@ void Stats(short mode, short chnum) {
         }
     }
 
-    if (!PREF_CLASSICAPPEARANCE)
+    if (1)    /* the full page; the classic one-line-at-a-time text below is kept */
         DoStats(chnum);
     else {
         rosnum = Party[6 + chnum];

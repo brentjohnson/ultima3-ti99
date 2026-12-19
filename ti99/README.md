@@ -131,4 +131,7 @@ on DSK1 is loaded automatically.
 * The Mac-only "new" interface (mouse, preferences window, Diorama, the
   character editor) is left out; the classic Apple II-style interface is
   used throughout.
-* Ztats are shown as text in the message window.
+* Ztats is a full page over the map (name, class, ratings, MP, HP, experience,
+  food, gold, torches, gems, keys, powder, cards and marks, weapons and
+  armour); any key returns.  The Mac's window with its equip buttons is not
+  ported.
