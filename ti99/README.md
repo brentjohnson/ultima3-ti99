@@ -115,7 +115,33 @@ Select the cartridge from the TI menu, press SPACE at the title.
 
 **Saving**: `Q` (outdoors) saves the whole game to `DSK1.U3ROST` and
 `DSK1.U3SOSA`; leaving *Organise* saves the roster.  At power-up a saved game
-on DSK1 is loaded automatically.
+on DSK1 is loaded automatically.  As in the original, the moon phases are not
+saved: they start at (4)(4) each time.
+
+## On real hardware
+
+The port has only been run in Classic99 (with its files-in-a-directory disk
+emulation), not on a real console.  What it assumes:
+
+* **Cartridge loader**: one that maps a 512 KiB non-inverted bank-switched
+  ("378") image, such as a FinalGROM 99; the `8` at the end of the file name is
+  the usual way to say which type it is.
+* **VDP timing**: every loop that reads or writes VDP RAM runs from the 32K
+  expansion or the cartridge ROM, whose 8-bit bus with wait states keeps
+  successive byte accesses several microseconds apart.  Copying these
+  routines into the 16-bit scratchpad RAM to speed them up would need delays
+  added, or bytes could be lost during the active display.
+* **Disk controller**: it is expected to keep its VDP buffers from `>37D8` up,
+  as the TI controller does at power-up (three files).  The screen's colour
+  table ends at `>37FF`, so those 40 bytes are shared: the game saves the
+  controller's copy at boot and swaps the two around every disk access.
+  `>3800`-`>3FFF` is left to the controller.  A controller (or a
+  `CALL FILES` setting) that reserves more VDP RAM would overwrite part of
+  the colour table and corrupt saves.
+* **Frame rate**: timing comes from the VDP's frame flag, so on a 50 Hz
+  (PAL) console the music, animations and key repeat run at 5/6 speed.
+* **Keyboard**: polled once a frame with interrupts off; a key held for less
+  than about 60 ms while the game is busy drawing can still be missed.
 
 ## Differences from the Mac version
 
