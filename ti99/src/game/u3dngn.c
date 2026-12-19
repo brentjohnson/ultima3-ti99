@@ -133,6 +133,7 @@ dungkeygot:
         case 31: Retreat(); break;
 #ifdef PROF
         case '=': { void ProfShow(void); ProfShow(); } goto dungkey;    /* not a turn */
+        case '.': { void DebugWarp(void); DebugWarp(); } break;
 #endif
         default:
             if (!gDone)

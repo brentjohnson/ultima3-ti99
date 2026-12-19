@@ -37,7 +37,8 @@ began and where it ended (look these up in `build/link/u3.elf`).  It is
 under 0x0C00 (about 65 ms) in towns and outdoors; a key held for less than
 that can still be missed.  Up to 15 keys typed ahead are queued.  The same
 build has a test cheat: `.` followed by four digits `XXYY` moves the party to
-(XX, YY) on the current map, and `.9999` removes every monster from it.
+(XX, YY) on the current map (in a dungeon too), `.9999` removes every
+monster from it, and in a dungeon `.980N` moves to level N.
 
 Tools needed:
 

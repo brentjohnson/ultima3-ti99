@@ -691,6 +691,12 @@ void DebugWarp(void) {
         UPrintWin("\010" "\nCleared\n");
         return;
     }
+    if (Party[3] == 1 && v[0] == 9 && v[1] == 8) {    /* .980N: dungeon level N */
+        if (v[3] >= 1 && v[3] <= 8)
+            dungeonLevel = v[3] - 1;
+        UPrintWin("\006" "\nWarp\n");
+        return;
+    }
     xpos = v[0] * 10 + v[1];
     ypos = v[2] * 10 + v[3];
     UPrintWin("\006" "\nWarp\n");
