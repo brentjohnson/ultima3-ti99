@@ -1,0 +1,123 @@
+# Ultima III for the TI-99/4A
+
+A port of LairWare's Macintosh *Ultima III* (the source in this repository) to
+the TI-99/4A, built as a bank-switched cartridge.  The game logic is the
+original C code, compiled for the TMS9900. Only the parts that depend on the
+platform were rewritten: graphics, text, input, sound, files, menus.
+
+Everything for the port lives in this `ti99/` folder; the original files in
+the repository are read by the build but never changed.
+
+## Requirements
+
+* **Console**: TI-99/4A with the **32K memory expansion** (required) and a
+  **disk controller with DSK1** (to save the game; the game runs without one,
+  but cannot save).
+* **Cartridge**: `build/ultima38.bin`, a 512 KiB non-inverted bank-switched
+  ("378" style) ROM.  Writing to `>6000 + 2*n` selects 8 KiB bank *n*.
+  Classic99 recognises the type from the `8` at the end of the file name.
+
+## Building
+
+```
+make            # build/ultima38.bin
+make run        # start Classic99 with it
+make test       # build/test8.bin, a small display/keyboard test cartridge
+make clean
+make PROF=1     # after make clean: keyboard-poll gap profiler (see below)
+```
+
+The keyboard is not interrupt driven (interrupts stay off so they cannot
+disturb VDP access).  It is scanned once per video frame inside `TickCount()`,
+so long stretches of game logic or drawing must call `TickCount()` now and
+then, or short key presses are lost.  In a `PROF=1` build, pressing `=` while
+walking shows the longest stretch since the last `=` without a `TickCount()`
+call, in 9901 timer counts of 21.3 us, with the bank:return address where it
+began and where it ended (look these up in `build/link/u3.elf`).  It is
+under 0x0C00 (about 65 ms) in towns and outdoors; a key held for less than
+that can still be missed.  Up to 15 keys typed ahead are queued.  The same
+build has a test cheat: `.` followed by four digits `XXYY` moves the party to
+(XX, YY) on the current map, and `.9999` removes every monster from it.
+
+Tools needed:
+
+* `python3` with Pillow, which converts the Mac resources and images (`tools/gen_assets.py`)
+* the **gcc 14 TMS9900 cross compiler** (github.com/mburkley/tms9900-gcc),
+  installed in `~/projects/ti99-toolchain/install` (override with
+  `make TOOLS=/path`).  Its stock code generator miscompiles byte operations,
+  because a byte lives in the high half of a TMS9900 register while gcc assumes the
+  low half.  The port needs these local changes to `gcc/config/tms9900`:
+  * `TARGET_CAN_CHANGE_MODE_CLASS`: refuse to view a register in a mode of a
+    different size when one of the modes is a byte.  This is the main fix.  It
+    stops gcc from reading a word register as a byte (or the reverse) when it
+    holds the wrong half.
+  * The old `REG_OFFSET` heuristics (`tms9900_operand_subreg_offset`) are
+    switched off (`tms9900_legacy_subreg_fixups = false`): with the hook above
+    they misfired on correct code.
+  * `TARGET_LEGITIMATE_COMBINED_INSN`: combine may not create QImode subregs of
+    wider registers or paradoxical subregs of QImode registers.
+  * The flag-setting (`_cc`) variants of the byte arithmetic patterns finish
+    with `movb rN,rN`, so the status bits test the byte and not the whole word
+    (otherwise `while (--byteCounter)` never ends).
+  * `SHIFT_COUNT_TRUNCATED` is 0, and the `cbranch` insns have proper
+    constraints (an internal compiler error otherwise).
+
+  These changes are in `toolchain/gcc-14.2.0-tms9900-ti99port.patch`.  Build
+  the toolchain with tms9900-gcc's `install.sh`, then apply the patch in the
+  gcc source directory (`patch -p1 < .../gcc-14.2.0-tms9900-ti99port.patch`),
+  rebuild with `make all-gcc` in the gcc build directory and copy `gcc/cc1`
+  to `install/libexec/gcc/tms9900/14.2.0/cc1`.
+
+## Layout of the port
+
+| Path | What |
+| --- | --- |
+| `src/boot.asm` | cartridge header and start-up (copies the resident code and data into RAM) |
+| `src/tramp.asm` | bank-switching trampoline used for calls between banks |
+| `src/lowlevel.asm` | VDP and keyboard access, 9901 timer (profiler) |
+| `src/dsr.asm` | minimal DSRLNK for disk files |
+| `src/res.c` | resident runtime: keyboard (with a queue latched every frame), timing, ROM resource access, strings |
+| `src/sound.c` | sound effects on the SN76489 |
+| `src/tigfx.c` | graphics: bitmap mode, the 11×11 tile map (with per-third pattern caching), text in 5/6/8 pixel fonts, lines, mini map |
+| `src/game/*.c` | the game, imported from `../Sources` by `tools/import_src.py` and adapted by hand |
+| `src/game/u3ui.c` | TI versions of the Mac dialogs: options, character stats, splash |
+| `src/game/u3save.c` | saving and loading on DSK1 |
+| `tools/gen_assets.py` | converts maps, tiles, text, monsters and title images into cartridge data banks |
+| `toolchain/*.patch` | the TMS9900 gcc changes described above |
+| `tools/bankify.py` | gives each function its own section, packs them into 8 KiB banks, and generates the call stubs |
+
+Memory: data banks 1-21 hold the converted resources and bank 22 the
+initialised RAM image; the code is in banks 23-34.  The resident runtime
+runs from low RAM (`>2000`); data, bss and the stack are in high RAM
+(`>A000-FFFF`).  VDP RAM holds a bitmap screen: patterns at `>0000`, colours
+at `>2000`, names at `>1800`.
+
+## Playing
+
+Select the cartridge from the TI menu, press SPACE at the title.
+
+* **Main menu**: `R` return to the demo, `O` organise a party (create,
+  examine, form, disperse, terminate), `J` journey onward, `A` options
+  (sound on/off, automatic or manual combat).
+* **Moving**: `8`/`2`/`4`/`6` or FCTN+E/X/S/D (arrows); `7`/`9`/`1`/`3`
+  diagonals.  In dungeons `8` advances, `2` retreats, `4`/`6` turn.
+* **Commands**: the letter keys, as in the original (`A`ttack, `B`oard,
+  `C`ast, `D`escend, `E`nter, `F`ire, `G`et, `H`and, `I`gnite, `J`oin,
+  `K`limb, `L`ook, `M`odify order, `N`egate, `O`ther, `P`eer, `Q`uit & save,
+  `R`eady, `S`teal, `T`ransact, `U`nlock, `V`olume, `W`ear, `Y`ell, `Z`tats).
+* FCTN+9 (BACK) cancels prompts.
+
+**Saving**: `Q` (outdoors) saves the whole game to `DSK1.U3ROST` and
+`DSK1.U3SOSA`; leaving *Organise* saves the roster.  At power-up a saved game
+on DSK1 is loaded automatically.
+
+## Differences from the Mac version
+
+* Graphics are redrawn for the 256×192 TMS9918A screen: 16×16 tiles, an
+  11×11 map window, a side panel in a 5 pixel font, line-drawn dungeons, and
+  colours limited to two per 8 pixels.
+* Music is not played; sound effects are short tone/noise sweeps.
+* The Mac-only "new" interface (mouse, preferences window, Diorama, the
+  character editor) is left out; the classic Apple II-style interface is
+  used throughout.
+* Ztats are shown as text in the message window.
