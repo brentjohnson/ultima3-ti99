@@ -8,6 +8,9 @@
 #                   '=' shows the longest stretch without a TickCount call
 #                   (9901 timer counts of 21.3us) and where it began/ended,
 #                   then starts a new measurement.  make clean again after.
+#   make clean; make PROF=2
+#                   the same without the gap profiler, whose per-poll cost
+#                   distorts the per-phase frame counts
 #
 # Needs the tms9900 gcc toolchain (see README.md).
 
@@ -24,6 +27,9 @@ CFLAGS  := -O2 -fno-ivopts -std=gnu99 -fno-builtin -Wall -Wno-unused -Wno-pointe
            -Wno-char-subscripts -Wno-stringop-overflow -Wno-parentheses -Isrc -I$(GEN)
 ifdef PROF
 CFLAGS  += -DPROF
+ifeq ($(PROF),2)
+CFLAGS  += -DPROF_NOGAP
+endif
 endif
 
 # resident (low RAM) C code

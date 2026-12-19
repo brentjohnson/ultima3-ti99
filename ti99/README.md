@@ -25,21 +25,26 @@ make run        # start Classic99 with it
 make test       # build/test8.bin, a small display/keyboard test cartridge
 make clean
 make PROF=1     # after make clean: keyboard-poll gap profiler (see below)
+make PROF=2     # after make clean: frame counts only, without the gap profiler
 ```
 
 The keyboard is not interrupt driven (interrupts stay off so they cannot
 disturb VDP access).  It is scanned once per video frame inside `TickCount()`,
 so long stretches of game logic or drawing must call `TickCount()` now and
 then, or short key presses are lost.  In a `PROF=1` build, pressing `=` while
-walking shows the longest stretch since the last `=` without a `TickCount()`
-call, in 9901 timer counts of 21.3 us, with the bank:return address where it
-began and where it ended (look these up in `build/link/u3.elf`).  It is
+walking shows, in six lines: frame counts per phase of the turn, three to a
+line (see `PH_END` in the source; in a dungeon: view draws, their frames,
+and the background and wall parts of them); the frames since the last `=`
+and the longest stretch since then without a `TickCount()` call, in 9901
+timer counts of 21.3 us; the number of tile pattern loads and the
+bank:return address where that stretch ended (look it up in
+`build/link/u3.elf`); and the last 16 keys the game read.  The stretch is
 under 0x0C00 (about 65 ms) in towns and outdoors and about 0x0600 in
 dungeons; a key held for less than that can still be missed.  Up to 15 keys
-typed ahead are queued.  The `=` display also has frame counts per phase of
-the turn (in a dungeon: view draws, their frames, and the background and
-wall parts of them), the frames since the last `=`, the party position, and
-the last 16 keys the game read.  The same
+typed ahead are queued.  `,` times 16 calls each of a few drawing routines
+(see `ProfBench`).  The gap profiler itself slows every `TickCount()`, so
+`make PROF=2` builds the same without it, for frame counts that match the
+normal build.  The same
 build has a test cheat: `.` followed by four digits `XXYY` moves the party to
 (XX, YY) on the current map (in a dungeon too), `.9999` removes every
 monster from it, and in a dungeon `.980N` moves to level N.

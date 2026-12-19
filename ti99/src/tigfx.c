@@ -40,11 +40,64 @@ void gfx_blank(u16 on) {
     vdp_wreg(1, on ? 0xA2 : 0xE2);
 }
 
+/* The message window (screen rows 17-23, columns 22-31) scrolls by
+   rotating which pattern rows its screen rows show: logical row 17 + i
+   is drawn with the patterns and colours of row 17 + (i + msgRot) % 7.
+   Text goes through glyph_at, which follows the rotation; anything else
+   that draws there first calls msg_normalize to put the rows back. */
+static u8 msgRot;
+
+static void msg_names(void) {
+    u8 buf[10];
+    u16 i, c, phys = msgRot;
+    for (i = 0; i < 7; i++) {
+        u8 base = (u8)(((17 + phys) & 7) << 5) + 22;
+        for (c = 0; c < 10; c++)
+            buf[c] = base + c;
+        vdp_write(VDP_NAME + ((17 + i) << 5) + 22, buf, 10);
+        if (++phys == 7)
+            phys = 0;
+    }
+}
+
+static u16 msg_row(u16 row) {
+    u16 p = row - 17 + msgRot;
+    return 17 + (p >= 7 ? p - 7 : p);
+}
+
+static void msg_normalize(void) {
+    u8 tp[80], tc[80], b[80];
+    u16 j, k, n, src;
+    if (!msgRot)
+        return;
+    /* the rotation is one cycle of all 7 rows: row j takes row j + rot */
+    j = 0;
+    vdp_read((17 << 8) + 22 * 8, tp, 80);
+    vdp_read(VDP_COL + (17 << 8) + 22 * 8, tc, 80);
+    for (n = 0; n < 6; n++) {
+        k = j + msgRot;
+        if (k >= 7)
+            k -= 7;
+        src = ((17 + k) << 8) + 22 * 8;
+        vdp_read(src, b, 80);
+        vdp_write(((17 + j) << 8) + 22 * 8, b, 80);
+        vdp_read(VDP_COL + src, b, 80);
+        vdp_write(VDP_COL + ((17 + j) << 8) + 22 * 8, b, 80);
+        j = k;
+        TickCount();
+    }
+    vdp_write(((17 + j) << 8) + 22 * 8, tp, 80);
+    vdp_write(VDP_COL + ((17 + j) << 8) + 22 * 8, tc, 80);
+    msgRot = 0;
+    msg_names();
+}
+
 static void names_identity(void) {
     u16 i;
     vdp_setw(VDP_NAME);
     for (i = 0; i < 768; i++)
         VDPWD = (u8)i;
+    msgRot = 0;
 }
 
 /* What is drawn in the side panel (game layout, x >= 24): character and
@@ -52,12 +105,31 @@ static void names_identity(void) {
    0xFF marks a cell whose pixels are unknown. */
 static u8 shCh[24 * 16], shCol[24 * 16];
 
+/* What the two status rows under the map (game frame y 0 and 23, screen
+   rows 22 and 23) show, by 8-pixel column, so the moon phases and wind
+   are only redrawn when they change. */
+static u8 botCh[2 * 24], botCol[2 * 24];
+
 void txt_shadow_reset(void) {
     memset(shCh, 0xFF, sizeof(shCh));
+    memset(botCh, 0xFF, sizeof(botCh));
+}
+
+/* Screen rows r0..r1 were drawn over by something other than the text. */
+static void bot_dirty(u16 r0, u16 r1) {
+    if (r1 < 22 || r0 > 23)
+        return;
+    if (r0 <= 22)
+        memset(botCh, 0xFF, 24);
+    if (r1 >= 23)
+        memset(botCh + 24, 0xFF, 24);
 }
 
 /* Pixels of character rows r0..r1 (inclusive) changed behind our back. */
 static void shadow_rows(u16 px1, u16 r0, u16 r1) {
+    bot_dirty(r0, r1);
+    if (msgRot && r1 >= 17 && px1 > 176)
+        msg_normalize();
     if (px1 < 176)
         return;
     if (r1 > 23)
@@ -154,7 +226,7 @@ static void slot_load(u16 third, u16 slot, u16 frame) {
     u16 bot = top + 256;
     u8 *r = ram_frame(frame);
 #ifdef PROF
-    { extern u16 phSum[]; phSum[0]++; }    /* '=' shows pattern loads in slot 0 */
+    { extern u16 profLoads; profLoads++; }  /* '=' shows tile pattern loads */
 #endif
     TickCount();
     if (r) {
@@ -237,10 +309,12 @@ void map_put_frame(u16 pos, u16 frame) {
     pos_names(pos, third, s);
 }
 
+void map_names(u16 a, const u8 *slots, const u8 *names);   /* lowlevel.asm */
+
 void map_draw_frames(const u8 *frames) {
-    u16 pos, third, first, last, ty, row, tx;
+    u16 pos, third, first, last, ty, ty1, end;
+    u16 changed;    /* bit ty: tile row ty has a new slot somewhere */
     u8 s;
-    u8 buf[22];
     u8 *ref;
     if (!gMapMode)
         return;
@@ -265,31 +339,29 @@ void map_draw_frames(const u8 *frames) {
         }
         for (pos = first; pos < last; pos++)
             sNeedGen[frames[pos]] = sGen;
+        /* give the released (and never drawn) positions a slot */
         sNeeded = 1;
-        for (pos = first; pos < last; pos++) {
-            if (posSlot[pos] == 0xFF) {
-                s = slot_get(third, frames[pos]);
-                ref[s]++;
-                posSlot[pos] = s;
-                posFrame[pos] = frames[pos];
+        changed = 0;
+        ty1 = third * 4 + 4;
+        if (ty1 > 11)
+            ty1 = 11;
+        pos = first;
+        for (ty = third * 4; ty < ty1; ty++) {
+            for (end = pos + 11; pos < end; pos++) {
+                if (posSlot[pos] == 0xFF) {
+                    s = slot_get(third, frames[pos]);
+                    ref[s]++;
+                    posSlot[pos] = s;
+                    posFrame[pos] = frames[pos];
+                    changed |= 1 << ty;
+                }
             }
         }
         sNeeded = 0;
-        /* names for the whole third */
-        for (ty = third * 4; ty < third * 4 + 4 && ty < 11; ty++) {
-            const u8 *ps = posSlot + ty * 11;
-            TickCount();
-            for (row = 0; row < 2; row++) {
-                u8 *b = buf;
-                u8 add = row << 5;
-                for (tx = 0; tx < 11; tx++) {
-                    u8 n = slotName[ps[tx]] + add;
-                    *b++ = n;
-                    *b++ = n + 1;
-                }
-                vdp_write(VDP_NAME + ((ty * 2 + row) << 5), buf, 22);
-            }
-        }
+        /* names, for the tile rows that changed */
+        for (ty = third * 4; ty < ty1; ty++)
+            if (changed & (1 << ty))
+                map_names(VDP_NAME + (ty << 6), posSlot + ty * 11, slotName);
     }
 }
 
@@ -358,6 +430,9 @@ void tile_blit(u16 cx, u16 cy, u16 frame) {
     u16 bot = top + 256;
     u8 *r = ram_frame(frame);
     TickCount();     /* keep the clock, sound and keyboard latch going */
+    bot_dirty(cy, cy + 1);
+    if (msgRot && cy + 1 >= 17 && cx + 1 >= 22)
+        msg_normalize();
     if (r) {
         vdp_write(top, r, 16);
         vdp_write(bot, r + 16, 16);
@@ -457,34 +532,26 @@ u16 txt_px(u16 x, u16 y, u8 *row, u8 *pitch) {
     return 8 + x * 6;
 }
 
+void glyph_blit(u16 a, const u8 *g, u16 sh, u16 mask);   /* lowlevel.asm */
+
 void glyph_at(u16 px, u16 row, u16 ch, u16 pitch) {
-    u8 cx = px >> 3, sh = px & 7;
-    u16 a0 = ((u16)row << 8) + ((u16)cx << 3);
-    u8 b0[8], b1[8];
-    /* note: no arithmetic on byte values in shift counts - tms9900 gcc bug */
+    u16 cx = px >> 3, sh = px & 7;
+    u16 a0;
     u16 mask = (pitch == 5 ? 0xF800 : pitch == 6 ? 0xFC00 : 0xFF00) >> sh;
-    u8 two = (cx < 31) && (mask & 0xFF);
-    const u8 *g;
-    u8 i;
+    if (msgRot && row >= 17) {
+        if (cx >= 22 && gTextLayout)
+            row = msg_row(row);
+        else if (!gTextLayout || (cx == 21 && (mask & 0xFF)))
+            msg_normalize();    /* not message text, or straddles its edge */
+    }
+    a0 = (row << 8) + (cx << 3);
     TickCount();
     if (ch < 32 || ch > 127)
         ch = 32;
-    g = &font[(ch - 32) << 3];
-    vdp_read(a0, b0, 8);
-    if (two)
-        vdp_read(a0 + 8, b1, 8);
-    for (i = 0; i < 8; i++) {
-        u16 gb = ((u16)g[i] << 8) >> sh;
-        b0[i] = (b0[i] & ~(mask >> 8)) | (gb >> 8);
-        if (two)
-            b1[i] = (b1[i] & ~(u8)mask) | (u8)gb;
-    }
-    vdp_write(a0, b0, 8);
-    vdp_fill(a0 + VDP_COL, gTextColor, 8);
-    if (two) {
-        vdp_write(a0 + 8, b1, 8);
-        vdp_fill(a0 + 8 + VDP_COL, gTextColor, 8);
-    }
+    if (cx >= 31)
+        mask &= 0xFF00;
+    glyph_blit(a0, &font[(ch - 32) << 3], sh, mask);
+    vdp_fill(a0 + VDP_COL, gTextColor, (mask & 0xFF) ? 16 : 8);
 }
 
 void txt_char(u16 x, u16 y, u16 ch) {
@@ -499,6 +566,14 @@ void txt_char(u16 x, u16 y, u16 ch) {
             return;
         shCh[i] = ch;
         shCol[i] = gTextColor;
+    } else if (gTextLayout && (y == 0 || y >= 23)) {
+        u16 i = (y ? 24 : 0) + (x ? x - 1 : 0);   /* as txt_px places it */
+        if (botCh[i] == ch && botCol[i] == gTextColor)
+            return;
+        botCh[i] = ch;
+        botCol[i] = gTextColor;
+    } else if (!gTextLayout && y >= 22) {
+        bot_dirty(y, y);
     }
     px = txt_px(x, y, &row, &pitch);
     if (px > 255)
@@ -514,17 +589,18 @@ void txt_clear(u16 x0, u16 y0, u16 x1, u16 y1) {
 }
 
 void txt_scroll_msg(void) {
-    u8 buf[80];
-    u8 r;
-    for (r = 18; r < 24; r++) {
-        TickCount();
-        vdp_read(((u16)r << 8) + 22 * 8, buf, 80);
-        vdp_write(((u16)(r - 1) << 8) + 22 * 8, buf, 80);
-    }
-    vdp_fill((23 << 8) + 22 * 8, 0, 80);
+    u16 a;
+    /* rotate: the old top row becomes the new, cleared, bottom row */
+    a = (msg_row(17) << 8) + 22 * 8;
+    if (++msgRot == 7)
+        msgRot = 0;
+    vdp_fill(a, 0, 80);
+    vdp_fill(VDP_COL + a, 0xF1, 80);
+    msg_names();
     memmove(shCh + 17 * 16, shCh + 18 * 16, 6 * 16);
     memmove(shCol + 17 * 16, shCol + 18 * 16, 6 * 16);
     memset(shCh + 23 * 16, ' ', 16);
+    memset(shCol + 23 * 16, 0xF1, 16);
 }
 
 /* ------------------------------------------------------------------ */
@@ -539,6 +615,10 @@ void pix_plot(u16 x, u16 y) {
     u8 b;
     if (x > 255 || y > 191)
         return;
+    if (y >= 176)
+        bot_dirty(22, 23);
+    if (msgRot && y >= 136 && x >= 176)
+        msg_normalize();
     a = pix_addr(x, y);
     vdp_setr(a);
     b = VDPRD;
@@ -841,6 +921,11 @@ void show_area_pic(u16 which) {
 }
 
 void show_title_pic(void) {
+    txt_shadow_reset();
+    if (msgRot) {
+        msgRot = 0;
+        msg_names();
+    }
     rom_to_vdp(PIC_TITLE_PAT_BANK, 0x6000, VDP_PAT, 0x1800);
     rom_to_vdp(PIC_TITLE_COL_BANK, 0x6000, VDP_COL, 0x1800);
 }

@@ -2,7 +2,123 @@
 
   def kb_read_col, kb_init
   def vdp_setw, vdp_setr, vdp_write, vdp_fill, vdp_read, vdp_wreg
-  def memcpy, memset
+  def memcpy, memset, glyph_blit, map_names, xlat
+
+# void glyph_blit(u16 a, const u8 *g, u16 sh, u16 mask)
+# Merges an 8-row glyph (g, one byte a row) shifted right by sh (0-7) into
+# the bitmap pattern bytes at VDP address a: the bits in mask's high byte
+# are replaced in the cell at a; if mask's low byte is not 0, those bits
+# are replaced in the next cell (a + 8) too.
+glyph_blit:
+  mov  r3, r0                # shift count (SRL r5,0 takes it from r0)
+  li   r6, gbuf
+  li   r8, >8800
+# read the cell(s)
+  swpb r1
+  movb r1, @>8C02
+  swpb r1
+  movb r1, @>8C02
+  li   r7, 8
+  mov  r4, r5
+  andi r5, >00FF
+  jeq  gb_r1
+  li   r7, 16                # two cells: 16 bytes in a row
+gb_r1:
+  movb *r8, *r6+
+  dec  r7
+  jne  gb_r1
+# merge
+  li   r6, gbuf
+  mov  r4, r7
+  swpb r7                    # low mask byte, in the high byte
+  andi r7, >FF00             # 0 when there is no second cell
+  li   r12, 8
+gb_m:
+  movb *r2+, r5
+  andi r5, >FF00
+  mov  r0, r0
+  jeq  gb_m1
+  srl  r5, 0
+gb_m1:
+  szcb r4, *r6
+  socb r5, *r6
+  mov  r7, r7
+  jeq  gb_m2
+  swpb r5
+  szcb r7, @8(r6)
+  socb r5, @8(r6)
+gb_m2:
+  inc  r6
+  dec  r12
+  jne  gb_m
+# write back
+  ori  r1, >4000
+  swpb r1
+  movb r1, @>8C02
+  swpb r1
+  movb r1, @>8C02
+  li   r8, >8C00
+  li   r6, gbuf
+  li   r12, 8
+  mov  r7, r7
+  jeq  gb_w
+  li   r12, 16
+gb_w:
+  movb *r6+, *r8
+  dec  r12
+  jne  gb_w
+  b    *r11
+
+gbuf:
+  bss  16
+
+# void map_names(u16 a, const u8 *slots, const u8 *names)
+# Writes one row of 11 map tiles to the name table at VDP address a: two
+# screen rows of 22 names, name = names[slot] (+1 for the right half,
+# +32 for the lower half).
+map_names:
+  li   r8, >8C00
+  ori  r1, >4000
+  clr  r0                    # 0, then >2000 for the lower row
+mn_row:
+  swpb r1
+  movb r1, @>8C02
+  swpb r1
+  movb r1, @>8C02
+  mov  r2, r4
+  li   r6, 11
+  clr  r5
+mn_t:
+  movb *r4+, r5
+  swpb r5
+  a    r3, r5
+  movb *r5, r7
+  ab   r0, r7
+  movb r7, *r8
+  ai   r7, >0100
+  movb r7, *r8
+  clr  r5
+  dec  r6
+  jne  mn_t
+  mov  r0, r0
+  jne  mn_done
+  li   r0, >2000
+  ai   r1, 32
+  jmp  mn_row
+mn_done:
+  b    *r11
+
+# void xlat(u8 *dst, const u8 *src, const u8 *tab, u16 n)
+# dst[i] = tab[src[i]] for n bytes (n > 0); dst may be src.
+xlat:
+xl_loop:
+  movb *r2+, r6
+  srl  r6, 8
+  a    r3, r6
+  movb *r6, *r1+
+  dec  r4
+  jne  xl_loop
+  b    *r11
 
 # void *memcpy(void *d, const void *s, unsigned n) -- words when both are even
 memcpy:
@@ -182,12 +298,28 @@ vdp_read:
   movb r1, @>8C02
   swpb r1
   movb r1, @>8C02
-  mov  r3, r3
-  jeq  vr_done
   li   r1, >8800
-vr_loop:
+  mov  r3, r4
+  andi r4, 7
+  srl  r3, 3
+  jeq  vr_rest
+vr_loop8:
+  movb *r1, *r2+
+  movb *r1, *r2+
+  movb *r1, *r2+
+  movb *r1, *r2+
+  movb *r1, *r2+
+  movb *r1, *r2+
+  movb *r1, *r2+
   movb *r1, *r2+
   dec  r3
+  jne  vr_loop8
+vr_rest:
+  mov  r4, r4
+  jeq  vr_done
+vr_loop:
+  movb *r1, *r2+
+  dec  r4
   jne  vr_loop
 vr_done:
   b    *r11

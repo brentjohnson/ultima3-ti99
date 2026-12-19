@@ -226,7 +226,9 @@ static void prof_hit(u16 ra) {
 /* TickCount passes its return address on to the C body */
 __asm__("\tdef TickCount\nTickCount\n\tmov r11, r1\n\tb @TickCount_c\n");
 u16 TickCount_c(u16 ra) {
+#ifndef PROF_NOGAP      /* phase timers only: leave out the per-poll cost */
     prof_hit(ra);
+#endif
 #else
 u16 TickCount(void) {
 #endif

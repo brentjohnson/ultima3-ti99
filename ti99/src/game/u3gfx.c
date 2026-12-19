@@ -7,6 +7,13 @@ static short sUpdateStore;
 static Boolean sImageUp;
 
 /* frame id (0..191) for a TileArray value */
+void xlat(u8 *dst, const u8 *src, const u8 *tab, u16 n);   /* lowlevel.asm */
+
+/* TileFrame for every tile value, kept up to date by SwapShape */
+static u8 sFrameTab[256];
+static Boolean sFrameTabOk;
+static void FrameTabInit(void);
+
 static u8 TileFrame(u8 tile) {
     u8 shape;
     if (tile == 0x5D)
@@ -67,6 +74,10 @@ void DrawFramePiece(short which, short x, short y) {
         if (x < 24 && y != 0 && y != 23)
             return;
     }
+    if (gCurFrame == 1 && x < 24) {
+        txt_char(x, y, ' ');    /* a status row cell: skipped if already blank */
+        return;
+    }
     px = txt_px(x, y, &row, &pitch);
     pix_clear(px, row * 8, px + pitch, row * 8 + 8);
     if (which == 10 && gCurFrame == 1 && x >= 24)
@@ -99,7 +110,35 @@ void ExodusLights(void) {
 }
 
 void SwapShape(unsigned short shape) {
-    gShapeSwapped[shape / 2] = !gShapeSwapped[shape / 2];
+    u16 s = shape / 2, t;
+    gShapeSwapped[s] = !gShapeSwapped[s];
+    if (!sFrameTabOk || s > 95)
+        return;
+    if (s == 95) {
+        for (t = 190; t < 256; t++)
+            sFrameTab[t] = TileFrame(t);
+    } else {
+        sFrameTab[s * 2] = TileFrame(s * 2);
+        sFrameTab[s * 2 + 1] = TileFrame(s * 2 + 1);
+    }
+}
+
+/* What MapRow stores for each map value (0xB8, a letter I that may be a
+   door, is 0xFF here and fixed up by MapRow) */
+static u8 sValTab[256];
+
+static void FrameTabInit(void) {
+    u16 t, variant;
+    for (t = 0; t < 256; t++) {
+        sFrameTab[t] = TileFrame(t);
+        variant = t & 0x03;
+        if (variant && t >= 92 && t <= 126)
+            sValTab[t] = (((t / 4) - 23) * 2 + 79 + variant) * 2;
+        else
+            sValTab[t] = (t & 0xFC) >> 1;
+    }
+    sValTab[0xB8] = 0xFF;
+    sFrameTabOk = TRUE;
 }
 
 /* Line of sight: for each of the 121 map window positions, the positions
@@ -141,6 +180,27 @@ static void MapRow(u8 *dst, u8 xm, u8 ym) {
         ym = MapConstrain(ym);
     }
     row = Map + (u16)ym * size;
+    if ((u16)xm + 11 <= (u16)size) {
+        /* the whole row is on the map: translate it in one go */
+        xlat(dst, row + xm, sValTab, 11);
+        for (n = 0; n < 11; n++, xm++) {
+            if (dst[n] != 0xFF)
+                continue;
+            dst[n] = 0xB8 >> 1;
+            if (xm > 0 && xm < size - 1 && ym > 0) {   // letter I or door
+                unsigned char left = row[xm - 1];
+                if (left < 0x98 || left > 0xE4 || left == 0xB8) {
+                    unsigned char right = row[xm + 1];
+                    if (right < 0x98 || right > 0xE4 || right == 0xB8) {
+                        unsigned char above = row[xm - size];
+                        if (above < 0x98 || above > 0xE4)
+                            dst[n] = 0x5D;    // 0x5C normally for I
+                    }
+                }
+            }
+        }
+        return;
+    }
     for (n = 0; n < 11; n++, xm++) {
         if (xm < size)
             val = row[xm];
@@ -176,10 +236,12 @@ void DrawMap(unsigned short x, unsigned short y) {
 
 #ifdef PROF
     if (phOn)
-        phSum[13]++;
+        phSum[15]++;
 #endif
     if (!sLosStart[121])
         LosInit();
+    if (!sFrameTabOk)
+        FrameTabInit();
     for (n = 0; n < 11; n++) {
         TickCount();    /* keep the keyboard polled */
         MapRow(TileArray + n * 11, x - 5, y - 5 + n);
@@ -212,15 +274,13 @@ void DrawTiles(void) {
         return;
 #ifdef PROF
     if (phOn)
-        phSum[12]++;
+        phSum[15]++;
 #endif
     if (!gMapMode)
         map_tile_mode();
-    for (i = 0; i < 121; i++) {
-        if ((i & 15) == 0)
-            TickCount();
-        frames[i] = TileFrame(TileArray[i]);
-    }
+    if (!sFrameTabOk)
+        FrameTabInit();
+    xlat(frames, TileArray, sFrameTab, 121);
     if (Party[3] != 0x80) {
         t = TileArray[0x3C];
         if (t < 120 || t > 122) {

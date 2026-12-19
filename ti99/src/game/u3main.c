@@ -79,6 +79,7 @@ void Transact(void);
 #ifdef PROF
 void ProfShow(void);
 void DebugWarp(void);
+void ProfBench(void);
 /* test builds: frames spent per phase of the outdoor/town turn loop
    (0 DrawMap, 1 ShowChars, 2 command, 3 Routine6E35), shown by '=' */
 u16 phT, phSum[PH_N], phTurns, phOn;
@@ -646,6 +647,7 @@ void Game(void) {
 #ifdef PROF
                 case '=': ProfShow(); break;
                 case '.': DebugWarp(); break;
+                case ',': ProfBench(); break;
 #endif
                 case '4': West(); break;
                 case '6': East(); break;
@@ -717,52 +719,71 @@ void DebugWarp(void) {
     UPrintWin("\006" "\nWarp\n");
 }
 u8 kbLog[16], kbLogN;
+u16 profLoads;
+void ProfBench(void) {
+    /* frames for 16 of each: message window scroll, a 5-letter message,
+       DrawMap of an unchanged view, DrawMoonGateStuff, a message line */
+    u16 t[6], i;
+    char buf[40], *p = buf + 1;
+    t[0] = TickCount();
+    for (i = 0; i < 16; i++)
+        txt_scroll_msg();
+    t[1] = TickCount();
+    for (i = 0; i < 16; i++)
+        UPrintWin("\005" "South");
+    t[2] = TickCount();
+    for (i = 0; i < 16; i++)
+        DrawMap(xpos, ypos);
+    t[3] = TickCount();
+    for (i = 0; i < 16; i++)
+        DrawMoonGateStuff();
+    t[4] = TickCount();
+    for (i = 0; i < 16; i++)
+        UPrintMessage(25);
+    t[5] = TickCount();
+    for (i = 0; i < 5; i++) {
+        p = PutHex(p, t[i + 1] - t[i]);
+        *p++ = ' ';
+    }
+    buf[0] = p - buf - 1;
+    UPrintWin(buf);
+}
+
 void ProfShow(void) {
+    /* six lines, all that fits in the message window:
+       phase frames three to a line (0-11, or 12-15 in a dungeon), then
+       frames since the last '=', the longest poll gap and where it ended
+       (bank:address), then the last 16 keys read */
     char buf[200], *p = buf + 1;
-    short i;
+    short i, n = 0;
     *p++ = '\n';
-    p = PutHex(p, profMax);
-    *p++ = ' ';
-    p = PutHex(p, profFromBank);
-    *p++ = ':';
-    p = PutHex(p, profFrom);
-    *p++ = '\n';
-    p = PutHex(p, profToBank);
-    *p++ = ':';
-    p = PutHex(p, profTo);
-    *p++ = '\n';
-    if (Party[3] != 1) {    /* no room for it in the dungeon */
-        extern u16 kbQueued, kbOverflow, kbDirect, kbFromQ;
-        p = PutHex(p, kbQueued);
-        *p++ = ' ';
-        p = PutHex(p, kbFromQ);
-        *p++ = ' ';
-        p = PutHex(p, kbDirect);
-        *p++ = ' ';
-        p = PutHex(p, kbOverflow);
-        *p++ = '\n';
-    }
-    for (i = (Party[3] == 1) ? 12 : 0; i < PH_N; i++) {    /* dungeon: 12 up */
+    for (i = (Party[3] == 1) ? 12 : 0; i < ((Party[3] == 1) ? PH_N : 12); i++) {
         p = PutHex(p, phSum[i]);
-        *p++ = ' ';
         phSum[i] = 0;
+        *p++ = (++n % 3) ? ' ' : '\n';
     }
+    if (n % 3)
+        p[-1] = '\n';
     {
         static u16 lastShow;
         u16 now = TickCount();
         p = PutHex(p, now - lastShow);   /* frames since the last '=' */
         lastShow = now;
     }
-    *p++ = '\n';
-    p = PutHex(p, (xpos << 8) | ypos);
     *p++ = ' ';
-    p = PutHex(p, (GetXYVal(xpos, ypos - 1) << 8) | (MonsterHere(xpos, ypos - 1) & 0xFF));
+    p = PutHex(p, profMax);
+    *p++ = '\n';
+    p = PutHex(p, profLoads);        /* tile pattern loads */
+    profLoads = 0;
+    *p++ = ' ';
+    p = PutHex(p, profToBank);
+    *p++ = ':';
+    p = PutHex(p, profTo);           /* where the longest gap ended */
     *p++ = '\n';
     for (i = 0; i < 16; i++) {    /* the last keys read, oldest first */
         u8 c = kbLog[(kbLogN + i) & 15];
         *p++ = (c >= ' ' && c < 127) ? c : '?';
     }
-    *p++ = '\n';
     buf[0] = p - buf - 1;
     UPrintWin(buf);
     prof_reset();
