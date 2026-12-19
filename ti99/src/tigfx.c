@@ -110,7 +110,13 @@ static u8 shCh[24 * 16], shCol[24 * 16];
    are only redrawn when they change. */
 static u8 botCh[2 * 24], botCol[2 * 24];
 
+/* Goes up whenever side panel cells are forgotten, so callers that keep
+   their own copy of panel text know to draw it all again. */
+u16 gPanelGen;
+static u8 sPanelOwn;    /* set while txt_panel_str draws */
+
 void txt_shadow_reset(void) {
+    gPanelGen++;
     memset(shCh, 0xFF, sizeof(shCh));
     memset(botCh, 0xFF, sizeof(botCh));
 }
@@ -134,6 +140,7 @@ static void shadow_rows(u16 px1, u16 r0, u16 r1) {
         return;
     if (r1 > 23)
         r1 = 23;
+    gPanelGen++;
     while (r0 <= r1) {
         memset(shCh + (r0 << 4), 0xFF, 16);
         r0++;
@@ -564,6 +571,8 @@ void txt_char(u16 x, u16 y, u16 ch) {
         TickCount();    /* panel redraws are mostly skipped cells */
         if (shCh[i] == ch && shCol[i] == gTextColor)
             return;
+        if (!sPanelOwn && y < 17)
+            gPanelGen++;
         shCh[i] = ch;
         shCol[i] = gTextColor;
     } else if (gTextLayout && (y == 0 || y >= 23)) {
@@ -579,6 +588,20 @@ void txt_char(u16 x, u16 y, u16 ch) {
     if (px > 255)
         return;
     glyph_at(px, row, ch, pitch);
+}
+
+/* n characters of s from (x, y) on, in one call from another bank */
+void txt_str(u16 x, u16 y, const u8 *s, u16 n) {
+    while (n--)
+        txt_char(x++, y, *s++ & 0x7F);
+}
+
+/* The same, for the party panel's own text (RenderCharStats), which keeps
+   a copy of what it drew; other writes to panel cells bump gPanelGen. */
+void txt_panel_str(u16 x, u16 y, const u8 *s, u16 n) {
+    sPanelOwn = 1;
+    txt_str(x, y, s, n);
+    sPanelOwn = 0;
 }
 
 void txt_clear(u16 x0, u16 y0, u16 x1, u16 y1) {

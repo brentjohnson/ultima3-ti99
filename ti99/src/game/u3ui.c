@@ -82,6 +82,9 @@ static void PutNum(char *at, unsigned short value, short digits) {
 
 /* Three 15 character lines per party member.  Every cell is written (the
    side panel only redraws cells whose character changed). */
+static char sShown[4][3][15];
+static u16 sShownGen[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
+
 void RenderCharStats(short ch, const Rect *rect) {
     short ros, i, n, x = rect->left, y = rect->top;
     char line[3][15];
@@ -107,9 +110,15 @@ void RenderCharStats(short ch, const Rect *rect) {
         line[2][8] = 'F'; line[2][9] = ':';
         PutNum(&line[2][10], Player[ros][32] * 100 + Player[ros][33], 4);
     }
-    for (n = 0; n < 3; n++)
-        for (i = 0; i < 15; i++)
-            txt_char(x + i, y + n, (u8)line[n][i]);
+    /* only lines that changed since this slot was last drawn; txt_char
+       itself skips the unchanged cells of those */
+    for (n = 0; n < 3; n++) {
+        if (memcmp(sShown[ch][n], line[n], 15) || sShownGen[ch] != gPanelGen) {
+            memcpy(sShown[ch][n], line[n], 15);
+            txt_panel_str(x, y + n, (const u8 *)line[n], 15);
+        }
+    }
+    sShownGen[ch] = gPanelGen;
 }
 
 short MaxMana(short rosNum) {

@@ -44,6 +44,9 @@ void map_flash(u16 r);                 /* undo map_invert by redrawing */
 extern u8 gTextLayout;                  /* 0 = full screen (6px), 1 = game (panel 5px) */
 extern u8 gTextColor;                   /* colour byte for text (fg<<4|bg) */
 void txt_char(u16 x, u16 y, u16 ch);
+void txt_str(u16 x, u16 y, const u8 *s, u16 n);
+void txt_panel_str(u16 x, u16 y, const u8 *s, u16 n);
+extern u16 gPanelGen;
 void txt_clear(u16 x0, u16 y0, u16 x1, u16 y1);   /* grid cells x0..x1-1, y0..y1-1 */
 u16  txt_px(u16 x, u16 y, u8 *row, u8 *pitch);
 void txt_scroll_msg(void);

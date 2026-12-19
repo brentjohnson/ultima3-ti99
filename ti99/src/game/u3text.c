@@ -120,12 +120,23 @@ void UPrint(Str255 gString, short x, short y) {
             UIncTy();
             tx = 24;
         } else if (ch >= ' ') {
+            unsigned char n = 1;
             if (inMsgArea && tx > 39) {     // wrap long lines in the message area
                 UIncTy();
                 tx = 24;
             }
-            txt_char(tx, ty, ch & 0x7F);
-            UIncTx();
+            /* a run of plain characters on this line, drawn in one call */
+            while (n < length) {
+                ch = gString[pos + n];
+                if (ch < ' ' || IsNewline(ch) || (inMsgArea && tx + n > 39))
+                    break;
+                n++;
+            }
+            txt_str(tx, ty, gString + pos, n);
+            tx += n;
+            pos += n;
+            length -= n;
+            continue;
         }
         pos++;
         length--;
