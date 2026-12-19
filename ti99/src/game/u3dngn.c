@@ -33,6 +33,10 @@ void DrawLadder(short location, short direction);
 void DrawChest(short location);
 void DrawDoor(short location);
 
+/* set when the current command has just drawn the view, so the redraw
+   at the top of the turn can be skipped (it would draw the same view) */
+static Boolean sFreshView, sDrawnDim;
+
 // ____________________________________________________________________
 
 void DungeonStart(short mode) { /* $8CE9 */
@@ -42,7 +46,8 @@ void DungeonStart(short mode) { /* $8CE9 */
 
     gUpdateWhere = 4;
     if (mode == 1)
-        goto dungeonmech;
+        goto dungeonmech;    /* the caller has just drawn the view */
+    sFreshView = FALSE;
     gSongCurrent = gSongNext = 0;
     gTorch = 0;
     DrawDungeon();
@@ -59,7 +64,9 @@ dungstart: /* $8D13 */
         UPrintMessage(150);
         ClearTiles();
     }
-    DrawDungeon();
+    if (!sFreshView || gTorch < 1 || (gTorch < 3) != sDrawnDim)
+        DrawDungeon();
+    sFreshView = FALSE;
     UPrintWin("\001" " ");
     DrawPrompt();
     gMouseState = 2;
@@ -81,6 +88,7 @@ dungkey: /* $8D59 */
     if (!GetKeyMouse(0))
         goto dungkeystart;
 dungkeygot:
+    sFreshView = FALSE;
     if (gDone)
         return;
     if (gKeyPress > 95)
@@ -163,14 +171,17 @@ dungeonmech: /* $8FC2 */
         value = 6;
     value += 0x18;
     gMonType = value * 2;
+    sFreshView = FALSE;
     PutXYDng(0x40, xpos, ypos);
     Combat();
     ClearTiles();
     goto dungstart;
     return;
 dngnotcombat: /* $9014 */
+    /* ladders, chests and the like: the view just drawn still stands */
     switch (value) {
         case 1: /* $9076 time lord */
+            sFreshView = FALSE;
             ImageDisplay(8, TRUE);
             gSongCurrent = gSongNext = 10;
             UPrintMessage(151);
@@ -182,6 +193,7 @@ dngnotcombat: /* $9014 */
             gSongNext = 4;
             break;
         case 2: /* $9174 fountain */
+            sFreshView = FALSE;
             ImageDisplay(5, TRUE);
             gSongCurrent = gSongNext = 10;
         fountain:
@@ -243,6 +255,7 @@ dngnotcombat: /* $9014 */
             goto dungstart;
             break;
         case 4: /* $9135 trap */
+            sFreshView = FALSE;
             PutXYDng(0, xs, ys);
             UPrintMessage(159);
             PlaySfx(SFX_STEP);    // was 0xF6, TRUE
@@ -253,6 +266,7 @@ dngnotcombat: /* $9014 */
             BombTrap();
             break;
         case 5: /* $931C brand */
+            sFreshView = FALSE;
             ImageDisplay(6, TRUE);
             gSongCurrent = gSongNext = 0;
             gSongCurrent = gSongNext = 10;
@@ -522,14 +536,36 @@ static void GetFace(short location, Face *f) {
     }
 }
 
-void DrawDungeon(void) { /* $1800 */
+static void DrawDungeon2(void);
+void DrawDungeon(void) {
+    /* not after leaving: a resurrection moves the party to the surface
+       part way through the dungeon loop, and the view's buffer is Map */
+    if (Party[3] != 1)
+        return;
+#ifdef PROF
+    u16 t0 = TickCount();
+    DrawDungeon2();
+    phSum[12]++;
+    phSum[13] += TickCount() - t0;
+#else
+    DrawDungeon2();
+#endif
+}
+
+static void DrawDungeon2(void) { /* $1800 */
     short value;
     if (gTorch < 1) {
         ClearTiles();
         pix_clear(0, 0, 176, 176);
         return;
     }
+#ifdef PROF
+    u16 pt = TickCount();
+#endif
     DrawDungeonBackGround();
+#ifdef PROF
+    phSum[14] += TickCount() - pt; pt = TickCount();
+#endif
     value = DungeonBlock(0);
     if (value < 0 || value > 127)
         goto dungeondrawdone;
@@ -595,11 +631,17 @@ chunk7: /* $18CC */
     DungeonBlock(29);
     DungeonBlock(30);
 dungeondrawdone:
+#ifdef PROF
+    phSum[15] += TickCount() - pt;
+#endif
+    pix_flush();
     DrawSecretMessage();
     gClipX = 1000;
     gClipY = 1000;
     if (gTorch < 3)
         cell_color(0, 0, 22, 22, 0xE1);    // dim: grey lines
+    sDrawnDim = (gTorch < 3);
+    sFreshView = TRUE;
     return;
 }
 
@@ -732,7 +774,10 @@ void DrawLadder(short location, short direction) { /* $1AAB */
 void DrawDungeonBackGround(void) {
     if (gMapMode)
         map_bitmap_mode();
-    pix_clear(0, 0, 176, 176);
+    /* the lines go into a RAM copy of the view, then to the screen in one
+       go: Map, the outdoor map, is free while in a dungeon (it was saved on
+       entry and is restored on exit, and combat loads its own) */
+    pix_target(Map);
     cell_color(0, 0, 22, 22, 0xF1);
     gClipX = 175;
     gClipY = 175;

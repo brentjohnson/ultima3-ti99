@@ -2,6 +2,64 @@
 
   def kb_read_col, kb_init
   def vdp_setw, vdp_setr, vdp_write, vdp_fill, vdp_read, vdp_wreg
+  def memcpy, memset
+
+# void *memcpy(void *d, const void *s, unsigned n) -- words when both are even
+memcpy:
+  mov  r1, r5
+  mov  r3, r3
+  jeq  mc_done
+  mov  r1, r0
+  soc  r2, r0
+  andi r0, 1
+  jne  mc_bytes
+  mov  r3, r6
+  srl  r6, 1
+  jeq  mc_tail
+mc_words:
+  mov  *r2+, *r5+
+  dec  r6
+  jne  mc_words
+mc_tail:
+  andi r3, 1
+  jeq  mc_done
+  movb *r2, *r5
+  jmp  mc_done
+mc_bytes:
+  movb *r2+, *r5+
+  dec  r3
+  jne  mc_bytes
+mc_done:
+  b    *r11
+
+# void *memset(void *d, int c, unsigned n)
+memset:
+  mov  r1, r5
+  mov  r3, r3
+  jeq  ms_done
+  andi r2, >FF
+  mov  r2, r4
+  swpb r4
+  soc  r2, r4
+  mov  r1, r0
+  andi r0, 1
+  jeq  ms_even
+  movb r4, *r5+
+  dec  r3
+ms_even:
+  mov  r3, r6
+  srl  r6, 1
+  jeq  ms_tail
+ms_words:
+  mov  r4, *r5+
+  dec  r6
+  jne  ms_words
+ms_tail:
+  andi r3, 1
+  jeq  ms_done
+  movb r4, *r5
+ms_done:
+  b    *r11
 
 # u16 kb_read_col(u16 col) -- returns the 8 row lines (1 = pressed)
 kb_read_col:
@@ -51,18 +109,35 @@ vdp_wreg:
   b    *r11
 
 # void vdp_write(u16 addr, const void *src, u16 len)
+# (eight bytes a pass: the loop overhead was most of the time per byte)
 vdp_write:
   ori  r1, >4000
   swpb r1
   movb r1, @>8C02
   swpb r1
   movb r1, @>8C02
-  mov  r3, r3
-  jeq  vw_done
   li   r1, >8C00
-vw_loop:
+  mov  r3, r4
+  andi r4, 7
+  srl  r3, 3
+  jeq  vw_rest
+vw_loop8:
+  movb *r2+, *r1
+  movb *r2+, *r1
+  movb *r2+, *r1
+  movb *r2+, *r1
+  movb *r2+, *r1
+  movb *r2+, *r1
+  movb *r2+, *r1
   movb *r2+, *r1
   dec  r3
+  jne  vw_loop8
+vw_rest:
+  mov  r4, r4
+  jeq  vw_done
+vw_loop:
+  movb *r2+, *r1
+  dec  r4
   jne  vw_loop
 vw_done:
   b    *r11
@@ -75,11 +150,28 @@ vdp_fill:
   movb r1, @>8C02
   swpb r1
   movb r1, @>8C02
-  mov  r3, r3
+  li   r1, >8C00
+  mov  r3, r4
+  andi r4, 7
+  srl  r3, 3
+  jeq  vf_rest
+vf_loop8:
+  movb r2, *r1
+  movb r2, *r1
+  movb r2, *r1
+  movb r2, *r1
+  movb r2, *r1
+  movb r2, *r1
+  movb r2, *r1
+  movb r2, *r1
+  dec  r3
+  jne  vf_loop8
+vf_rest:
+  mov  r4, r4
   jeq  vf_done
 vf_loop:
-  movb r2, @>8C00
-  dec  r3
+  movb r2, *r1
+  dec  r4
   jne  vf_loop
 vf_done:
   b    *r11

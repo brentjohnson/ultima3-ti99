@@ -581,6 +581,122 @@ void pix_vline(u16 x, u16 y0, u16 y1) {
 
 s16 gClipX = 255, gClipY = 191;
 
+/* When set, pix_line draws into this RAM copy of the top-left 22x22 cells
+   (laid out like the pattern table, 176 bytes per character row) instead
+   of VDP RAM; pix_flush copies it to the screen. */
+static u8 *sPixBuf;
+
+void pix_target(u8 *buf) {
+    u16 r;
+    sPixBuf = buf;
+    if (buf)
+        for (r = 0; r < 22; r += 4) {
+            TickCount();
+            memset(buf + r * 176, 0, (r < 20 ? 4 : 2) * 176);
+        }
+}
+
+void pix_flush(void) {
+    u16 r;
+    for (r = 0; r < 22; r++) {
+        TickCount();
+        vdp_write(r << 8, sPixBuf + r * 176, 176);
+    }
+    sPixBuf = NULL;
+}
+
+/* Lines into sPixBuf.  Byte (x, y) is at (y>>3)*176 + (x&~7) + (y&7);
+   the walk keeps the pointer and bit mask up to date step by step. */
+static void ram_line(s16 x0, s16 y0, s16 x1, s16 y1) {
+    s16 dx, dy, err, e2, sx, sy, t;
+    s16 cx = gClipX > 175 ? 175 : gClipX, cy = gClipY > 175 ? 175 : gClipY;
+    u8 *p, m, n = 0;
+    if (y0 == y1) {                         /* horizontal */
+        if ((u16)y0 > (u16)cy)
+            return;
+        if (x0 > x1) { t = x0; x0 = x1; x1 = t; }
+        if (x0 < 0) x0 = 0;
+        if (x1 > cx) x1 = cx;
+        if (x0 > x1)
+            return;
+        p = sPixBuf + (u16)(y0 >> 3) * 176 + (y0 & 7) + (x0 & ~7);
+        m = 0xFF >> (x0 & 7);
+        t = (x1 & ~7) - (x0 & ~7);          /* whole bytes after the first */
+        while (t > 0) {
+            *p |= m;
+            m = 0xFF;
+            p += 8;
+            t -= 8;
+        }
+        *p |= m & (u8)(0xFF << (7 - (x1 & 7)));
+        return;
+    }
+    if (x0 == x1) {                         /* vertical */
+        if ((u16)x0 > (u16)cx)
+            return;
+        if (y0 > y1) { t = y0; y0 = y1; y1 = t; }
+        if (y0 < 0) y0 = 0;
+        if (y1 > cy) y1 = cy;
+        p = sPixBuf + (u16)(y0 >> 3) * 176 + (y0 & 7) + (x0 & ~7);
+        m = 0x80 >> (x0 & 7);
+        t = y0 & 7;
+        for (; y0 <= y1; y0++) {
+            *p |= m;
+            if (++t == 8) {
+                t = 0;
+                p += 176 - 7;
+            } else
+                p++;
+        }
+        return;
+    }
+    dx = x1 > x0 ? x1 - x0 : x0 - x1;
+    dy = y1 > y0 ? y0 - y1 : y1 - y0;
+    sx = x0 < x1 ? 1 : -1;
+    sy = y0 < y1 ? 1 : -1;
+    err = dx + dy;
+    p = sPixBuf + (s16)(y0 >> 3) * 176 + (y0 & 7) + (x0 & ~7);
+    m = 0x80 >> (x0 & 7);
+    while (1) {
+        if (++n == 64) {    /* long lines: keep the clock and keys going */
+            n = 0;
+            TickCount();
+        }
+        if ((u16)x0 <= (u16)cx && (u16)y0 <= (u16)cy)
+            *p |= m;
+        if (x0 == x1 && y0 == y1)
+            break;
+        e2 = 2 * err;
+        if (e2 >= dy) {
+            err += dy;
+            x0 += sx;
+            if (sx > 0) {
+                if (!(m >>= 1)) {
+                    m = 0x80;
+                    p += 8;
+                }
+            } else if ((m <<= 1) == 0) {
+                m = 0x01;
+                p -= 8;
+            }
+        }
+        if (e2 <= dx) {
+            err += dx;
+            if (sy > 0) {
+                if ((++y0 & 7) == 0)
+                    p += 176 - 7;
+                else
+                    p++;
+            } else {
+                if ((y0-- & 7) == 0)
+                    p -= 176 - 7;
+                else
+                    p--;
+            }
+        }
+    }
+}
+
 void pix_line(s16 x0, s16 y0, s16 x1, s16 y1) {
     s16 dx, dy, sx, sy, err, e2;
     u8 n = 0;
@@ -589,6 +705,10 @@ void pix_line(s16 x0, s16 y0, s16 x1, s16 y1) {
     if ((x0 < 0 && x1 < 0) || (y0 < 0 && y1 < 0) ||
         (x0 > gClipX && x1 > gClipX) || (y0 > gClipY && y1 > gClipY))
         return;
+    if (sPixBuf) {
+        ram_line(x0, y0, x1, y1);
+        return;
+    }
     if (y0 == y1) {
         if (y0 >= 0 && y0 <= gClipY) {
             if (x0 > x1) { dx = x0; x0 = x1; x1 = dx; }

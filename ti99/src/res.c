@@ -69,21 +69,7 @@ void GetPString(unsigned char *dst, u16 array, u16 index) {
 /* ------------------------------------------------------------------ */
 /* C library pieces gcc may call                                       */
 
-void *memcpy(void *d, const void *s, unsigned n) {
-    u8 *dd = d;
-    const u8 *ss = s;
-    if ((((u16)dd | (u16)ss) & 1) == 0) {
-        while (n >= 2) {
-            *(u16 *)dd = *(const u16 *)ss;
-            dd += 2;
-            ss += 2;
-            n -= 2;
-        }
-    }
-    while (n--)
-        *dd++ = *ss++;
-    return d;
-}
+/* memcpy and memset are in lowlevel.asm */
 
 void *memmove(void *d, const void *s, unsigned n) {
     u8 *dd = d;
@@ -94,13 +80,6 @@ void *memmove(void *d, const void *s, unsigned n) {
     ss += n;
     while (n--)
         *--dd = *--ss;
-    return d;
-}
-
-void *memset(void *d, int c, unsigned n) {
-    u8 *dd = d;
-    while (n--)
-        *dd++ = c;
     return d;
 }
 
@@ -396,6 +375,10 @@ u8 kb_ready(void) {
 u8 kb_get(void) {
     u8 k;
     u16 t;
+    /* Tick first: if the frame's kb_poll ran between a scan and the checks
+       below, a key released in that moment would come back a second time
+       (kb_poll clears kbLast, the stale scan still has the key). */
+    t = TickCount();
     if (kbHead != kbTail) {
         k = kbQueue[kbHead];
         kbHead = (kbHead + 1) & 15;
@@ -405,9 +388,6 @@ u8 kb_get(void) {
         return k;
     }
     k = kb_scan();
-    t = TickCount();
-    if (kbHead != kbTail)       /* TickCount just latched it */
-        return kb_get();
     if (!k) {
         kbLast = 0;
         return 0;

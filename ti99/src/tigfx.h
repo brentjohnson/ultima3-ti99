@@ -53,6 +53,8 @@ void glyph_at(u16 px, u16 row, u16 ch, u16 pitch);
 /* pixel graphics on bitmap areas (pixel coordinates 0..255 x 0..191) */
 void pix_plot(u16 x, u16 y);
 void pix_line(s16 x0, s16 y0, s16 x1, s16 y1);
+void pix_target(u8 *buf);              /* pix_line into a RAM copy of 22x22 cells */
+void pix_flush(void);                  /* ...then copy it to the screen */
 extern s16 gClipX, gClipY;            /* pix_line clip limits (inclusive) */
 void pix_hline(u16 x0, u16 x1, u16 y);
 void pix_vline(u16 x, u16 y0, u16 y1);

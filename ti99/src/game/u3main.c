@@ -716,8 +716,9 @@ void DebugWarp(void) {
     ypos = v[2] * 10 + v[3];
     UPrintWin("\006" "\nWarp\n");
 }
+u8 kbLog[16], kbLogN;
 void ProfShow(void) {
-    char buf[140], *p = buf + 1;
+    char buf[200], *p = buf + 1;
     short i;
     *p++ = '\n';
     p = PutHex(p, profMax);
@@ -730,7 +731,7 @@ void ProfShow(void) {
     *p++ = ':';
     p = PutHex(p, profTo);
     *p++ = '\n';
-    {
+    if (Party[3] != 1) {    /* no room for it in the dungeon */
         extern u16 kbQueued, kbOverflow, kbDirect, kbFromQ;
         p = PutHex(p, kbQueued);
         *p++ = ' ';
@@ -741,7 +742,7 @@ void ProfShow(void) {
         p = PutHex(p, kbOverflow);
         *p++ = '\n';
     }
-    for (i = 0; i < PH_N; i++) {
+    for (i = (Party[3] == 1) ? 12 : 0; i < PH_N; i++) {    /* dungeon: 12 up */
         p = PutHex(p, phSum[i]);
         *p++ = ' ';
         phSum[i] = 0;
@@ -756,6 +757,11 @@ void ProfShow(void) {
     p = PutHex(p, (xpos << 8) | ypos);
     *p++ = ' ';
     p = PutHex(p, (GetXYVal(xpos, ypos - 1) << 8) | (MonsterHere(xpos, ypos - 1) & 0xFF));
+    *p++ = '\n';
+    for (i = 0; i < 16; i++) {    /* the last keys read, oldest first */
+        u8 c = kbLog[(kbLogN + i) & 15];
+        *p++ = (c >= ' ' && c < 127) ? c : '?';
+    }
     *p++ = '\n';
     buf[0] = p - buf - 1;
     UPrintWin(buf);
@@ -3042,6 +3048,9 @@ Boolean GetKeyMouse(short mode) {
         k = kb_get();
         if (k) {
             gKeyPress = k;
+#ifdef PROF
+            { extern u8 kbLog[16], kbLogN; kbLog[kbLogN++ & 15] = k; }
+#endif
             return TRUE;
         }
         IdleUpdate();

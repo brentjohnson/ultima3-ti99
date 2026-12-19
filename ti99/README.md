@@ -34,8 +34,12 @@ then, or short key presses are lost.  In a `PROF=1` build, pressing `=` while
 walking shows the longest stretch since the last `=` without a `TickCount()`
 call, in 9901 timer counts of 21.3 us, with the bank:return address where it
 began and where it ended (look these up in `build/link/u3.elf`).  It is
-under 0x0C00 (about 65 ms) in towns and outdoors; a key held for less than
-that can still be missed.  Up to 15 keys typed ahead are queued.  The same
+under 0x0C00 (about 65 ms) in towns and outdoors and about 0x0600 in
+dungeons; a key held for less than that can still be missed.  Up to 15 keys
+typed ahead are queued.  The `=` display also has frame counts per phase of
+the turn (in a dungeon: view draws, their frames, and the background and
+wall parts of them), the frames since the last `=`, the party position, and
+the last 16 keys the game read.  The same
 build has a test cheat: `.` followed by four digits `XXYY` moves the party to
 (XX, YY) on the current map (in a dungeon too), `.9999` removes every
 monster from it, and in a dungeon `.980N` moves to level N.
