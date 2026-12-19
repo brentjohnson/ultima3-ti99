@@ -366,7 +366,7 @@ extern Boolean gSosFromSave;
 
 /* test builds: frames spent per phase, shown by '=' (see u3main.c) */
 #ifdef PROF
-#define PH_N 14
+#define PH_N 16
 extern u16 phT, phSum[PH_N], phTurns, phOn;
 #define PH_START() (phT = TickCount(), phOn = 1)
 #define PH_STOP() (phOn = 0)

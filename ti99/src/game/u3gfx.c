@@ -443,7 +443,49 @@ void DrawMiniMap(void) {
     size = gCurMapSize;
     if (size > 64)
         size = 64;
+#ifdef PROF
+    phT = TickCount();
+#endif
     map_bitmap_mode();
+#ifdef PROF
+    phSum[14] = TickCount() - phT;
+#endif
+    if (size == 64) {
+        /* the usual case, done a character cell (4x4 squares) at a time:
+           eight pattern and eight colour bytes in one go each */
+        u8 lut[64], pb[8], cb[8];
+        short cx, cy, r;
+        for (k = 0; k < 64; k++)
+            lut[k] = MiniColor(k);
+        for (cy = 0; cy < 16; cy++) {
+            TickCount();
+            for (cx = 0; cx < 16; cx++) {
+                const u8 *m = Map + (cy * 4) * 64 + cx * 4;
+                for (r = 0; r < 4; r++, m += 64) {
+                    pat = 0;
+                    fg = C_WHITE;
+                    best = 0;
+                    for (k = 0; k < 4; k++) {
+                        v = m[k] >> 2;
+                        if (v != 0) {
+                            pat |= 0xC0 >> (k * 2);
+                            c = lut[v];
+                            if (!best || c == C_WHITE) {
+                                fg = c;
+                                best = 1;
+                            }
+                        }
+                    }
+                    pb[r * 2] = pb[r * 2 + 1] = pat;
+                    cb[r * 2] = cb[r * 2 + 1] = (fg << 4) | C_DBLUE;
+                }
+                a = ((u16)(3 + cy) << 8) + ((3 + cx) << 3);
+                vdp_write(a, pb, 8);
+                vdp_write(a + VDP_COL, cb, 8);
+            }
+        }
+        size = 0;   /* skip the general loop below */
+    }
     for (y = 0; y < size; y++) {
         for (x = 0; x < size; x += 4) {
             pat = 0;
@@ -470,6 +512,9 @@ void DrawMiniMap(void) {
             }
         }
     }
+#ifdef PROF
+    phSum[15] = TickCount() - phT;
+#endif
     UpdateStore = gUpdateWhere;
     gUpdateWhere = 20;
     t = TickCount();
