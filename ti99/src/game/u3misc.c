@@ -836,8 +836,11 @@ void Routine6E35(void) {
             Routine6E6B();
         }
     }
+    PH_END(9);
     AgeChars();
+    PH_END(10);
     ShowChars(false);
+    PH_END(11);
     temp = GetXYVal(xpos, ypos);
     if (temp == 136)
         HandleMoonStep();

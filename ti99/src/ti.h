@@ -83,6 +83,7 @@ void Delay(s16 n, void *unused);
 
 /* Keyboard */
 u8   kb_scan(void);                     /* returns key code or 0 (no debounce) */
+u8   kb_ready(void);                    /* a key is queued */
 u8   kb_get(void);                      /* returns a newly pressed key or 0 (with repeat) */
 void kb_flush(void);
 void kb_poll(void);

@@ -153,6 +153,9 @@ static void slot_load(u16 third, u16 slot, u16 frame) {
     u16 top = slot_pat_addr(third, slot, 0);
     u16 bot = top + 256;
     u8 *r = ram_frame(frame);
+#ifdef PROF
+    { extern u16 phSum[]; phSum[0]++; }    /* '=' shows pattern loads in slot 0 */
+#endif
     TickCount();
     if (r) {
         vdp_write(top, r, 16);
@@ -183,6 +186,13 @@ static void pos_names(u16 pos, u16 third, u16 slot) {
     (void)third;
 }
 
+/* name of a slot's top-left pattern: row pair slot/11, column slot mod 11 */
+static const u8 slotName[44] = {0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 128, 130, 132, 134, 136, 138, 140, 142, 144, 146, 148, 192, 194, 196, 198, 200, 202, 204, 206, 208, 210, 212};
+
+/* frames wanted by the redraw in progress (map_draw_frames): frame f is
+   wanted while sNeeded is set and sNeedGen[f] == sGen */
+static u8 sNeeded, sGen, sNeedGen[192];
+
 /* find (or load) a slot for frame in third; returns slot */
 static u8 slot_get(u16 third, u16 frame) {
     u8 s = frameSlot[third][frame];
@@ -191,11 +201,18 @@ static u8 slot_get(u16 third, u16 frame) {
         return s;
     n = nslots[third];
     for (i = 0; i < n; i++) {
-        if (slotRef[third][i] == 0)
+        /* a free slot, but not one holding a frame this redraw still needs */
+        if (slotRef[third][i] == 0 &&
+            (!sNeeded || slotFrame[third][i] == 0xFF || sNeedGen[slotFrame[third][i]] != sGen))
             break;
     }
-    if (i == n)
-        i = 0;      /* cannot happen: there are as many slots as positions */
+    if (i == n) {
+        for (i = 0; i < n; i++)
+            if (slotRef[third][i] == 0)
+                break;
+        if (i == n)
+            i = 0;  /* cannot happen: there are as many slots as positions */
+    }
     if (slotFrame[third][i] != 0xFF)
         frameSlot[third][slotFrame[third][i]] = 0xFF;
     slotFrame[third][i] = frame;
@@ -221,43 +238,56 @@ void map_put_frame(u16 pos, u16 frame) {
 }
 
 void map_draw_frames(const u8 *frames) {
-    u8 pos, third, s, first, last;
+    u16 pos, third, first, last, ty, row, tx;
+    u8 s;
     u8 buf[22];
-    u8 ty, tx, row;
+    u8 *ref;
     if (!gMapMode)
         return;
     for (third = 0; third < 3; third++) {
         TickCount();
         first = third * 44;
         last = (third == 2) ? 121 : first + 44;
+        ref = slotRef[third];
         /* release positions whose frame changes */
         for (pos = first; pos < last; pos++) {
-            if (posFrame[pos] != frames[pos] && posSlot[pos] != 0xFF) {
-                slotRef[third][posSlot[pos]]--;
+            s = posSlot[pos];
+            if (s != 0xFF && posFrame[pos] != frames[pos]) {
+                ref[s]--;
                 posSlot[pos] = 0xFF;
             }
         }
         TickCount();
+        /* mark the frames this third needs, so slot_get keeps them */
+        if (++sGen == 0) {
+            memset(sNeedGen, 0, sizeof(sNeedGen));
+            sGen = 1;
+        }
+        for (pos = first; pos < last; pos++)
+            sNeedGen[frames[pos]] = sGen;
+        sNeeded = 1;
         for (pos = first; pos < last; pos++) {
             if (posSlot[pos] == 0xFF) {
                 s = slot_get(third, frames[pos]);
-                slotRef[third][s]++;
+                ref[s]++;
                 posSlot[pos] = s;
                 posFrame[pos] = frames[pos];
             }
         }
+        sNeeded = 0;
         /* names for the whole third */
         for (ty = third * 4; ty < third * 4 + 4 && ty < 11; ty++) {
+            const u8 *ps = posSlot + ty * 11;
             TickCount();
             for (row = 0; row < 2; row++) {
+                u8 *b = buf;
+                u8 add = row << 5;
                 for (tx = 0; tx < 11; tx++) {
-                    s = posSlot[ty * 11 + tx];
-                    u8 rp = s / 11, col = s - rp * 11;
-                    u8 n = (rp * 2 + row) * 32 + col * 2;
-                    buf[tx * 2] = n;
-                    buf[tx * 2 + 1] = n + 1;
+                    u8 n = slotName[ps[tx]] + add;
+                    *b++ = n;
+                    *b++ = n + 1;
                 }
-                vdp_write(VDP_NAME + ((u16)(ty * 2 + row) << 5), buf, 22);
+                vdp_write(VDP_NAME + ((ty * 2 + row) << 5), buf, 22);
             }
         }
     }

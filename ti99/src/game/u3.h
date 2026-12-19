@@ -364,4 +364,17 @@ Boolean save_load_sosaria(void);
 extern Boolean gHaveSave;
 extern Boolean gSosFromSave;
 
+/* test builds: frames spent per phase, shown by '=' (see u3main.c) */
+#ifdef PROF
+#define PH_N 14
+extern u16 phT, phSum[PH_N], phTurns, phOn;
+#define PH_START() (phT = TickCount(), phOn = 1)
+#define PH_STOP() (phOn = 0)
+#define PH_END(i) do { if (phOn) { u16 _t = TickCount(); phSum[i] += _t - phT; phT = _t; if ((i) == 3) phTurns++; } } while (0)
+#else
+#define PH_START() ((void)0)
+#define PH_STOP() ((void)0)
+#define PH_END(i) ((void)0)
+#endif
+
 #endif

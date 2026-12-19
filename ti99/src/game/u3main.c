@@ -79,6 +79,9 @@ void Transact(void);
 #ifdef PROF
 void ProfShow(void);
 void DebugWarp(void);
+/* test builds: frames spent per phase of the outdoor/town turn loop
+   (0 DrawMap, 1 ShowChars, 2 command, 3 Routine6E35), shown by '=' */
+u16 phT, phSum[PH_N], phTurns, phOn;
 #endif
 void Unlock(void);
 void Exit(void);
@@ -597,16 +600,21 @@ void Game(void) {
     ShowChars(true);
     while (!gDone) {
         //      if (gUpdateWhere==3) gSongNext = 1;
+        PH_START();
         DrawMap(xpos, ypos);
+        PH_END(0);
         gResurrect = FALSE;
         ShowChars(false);
+        PH_END(1);
+        PH_STOP();
         CheckAllDead();
         DrawPrompt();
         gMouseState = 1;
         count = 60; /* SUPPOSED TO BE 0x25! */
         Boolean allowDiagonal = !(PREF_NODIAGONALS);
         while (count > 0) {
-            WhirlPool();
+            if (!kb_ready())    /* typed ahead: the turn comes first */
+                WhirlPool();
             //FullUpdate();
             key = GetKeyMouse(0);
             if (key)
@@ -621,9 +629,13 @@ void Game(void) {
             gKeyPress = ' ';
         if (gKeyPress > 95)
             gKeyPress -= 32;
+        PH_START();
         if ((gKeyPress >= 'A') && (gKeyPress <= 'Z')) {
             LetterCommand(gKeyPress);
+            PH_END(2);
             Routine6E35();
+            PH_END(3);
+            PH_STOP();
         } else {
             switch (gKeyPress) {
                 case ' ': Pass(); break;
@@ -657,7 +669,10 @@ void Game(void) {
                     break;
                 default: break;
             }
+            PH_END(2);
             Routine6E35();
+            PH_END(3);
+            PH_STOP();
         }
     }
 }
@@ -702,7 +717,8 @@ void DebugWarp(void) {
     UPrintWin("\006" "\nWarp\n");
 }
 void ProfShow(void) {
-    char buf[72], *p = buf + 1;
+    char buf[140], *p = buf + 1;
+    short i;
     *p++ = '\n';
     p = PutHex(p, profMax);
     *p++ = ' ';
@@ -725,6 +741,18 @@ void ProfShow(void) {
         p = PutHex(p, kbOverflow);
         *p++ = '\n';
     }
+    for (i = 0; i < PH_N; i++) {
+        p = PutHex(p, phSum[i]);
+        *p++ = ' ';
+        phSum[i] = 0;
+    }
+    {
+        static u16 lastShow;
+        u16 now = TickCount();
+        p = PutHex(p, now - lastShow);   /* frames since the last '=' */
+        lastShow = now;
+    }
+    *p++ = '\n';
     p = PutHex(p, (xpos << 8) | ypos);
     *p++ = ' ';
     p = PutHex(p, (GetXYVal(xpos, ypos - 1) << 8) | (MonsterHere(xpos, ypos - 1) & 0xFF));
@@ -814,6 +842,7 @@ void South(void) {
 void East(void) {
     gHorseFacingEast = true;
     UPrintMessage(26);
+    PH_END(8);
     if (ValidTrans(2) == 0) {
         NoGo();
     } else {
@@ -829,6 +858,7 @@ void East(void) {
 void West(void) {
     gHorseFacingEast = false;
     UPrintMessage(27);
+    PH_END(8);
     if (ValidTrans(4) == 0) {
         NoGo();
     } else {

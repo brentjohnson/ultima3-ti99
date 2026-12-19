@@ -102,80 +102,104 @@ void SwapShape(unsigned short shape) {
     gShapeSwapped[shape / 2] = !gShapeSwapped[shape / 2];
 }
 
-void DrawMap(unsigned short x, unsigned short y) {
-    const char xhide[11] = {1, 1, 1, 1, 1, 0, -1, -1, -1, -1, -1};
-    const char yhide[11] = {11, 11, 11, 11, 11, 0, -11, -11, -11, -11, -11};
+/* Line of sight: for each of the 121 map window positions, the positions
+   between it and the centre (0x3C), nearest-to-it first.  The original
+   steps one row and one column toward the centre per square; that walk
+   depends only on the position, so it is worked out once. */
+static u8 sLosStart[122], sLosPath[121 * 5];
 
-    unsigned char xt, yt, xm, ym, offset2, value;
+static void LosInit(void) {
+    short pos, n = 0;
+    for (pos = 0; pos < 121; pos++) {
+        short xt = pos % 11, yt = pos / 11;
+        sLosStart[pos] = n;
+        for (;;) {
+            if (xt < 5) xt++; else if (xt > 5) xt--;
+            if (yt < 5) yt++; else if (yt > 5) yt--;
+            if (xt == 5 && yt == 5)
+                break;
+            sLosPath[n++] = yt * 11 + xt;
+        }
+    }
+    sLosStart[121] = n;
+}
 
-    unsigned char offset = 0;
-    unsigned char numy = 11;
-    for (ym = y - 5; numy > 0; ym++) {
-        unsigned char numx = 11;
-        TickCount();    /* keep the keyboard polled */
-        for (xm = x - 5; numx > 0; xm++) {
-            unsigned char val = GetXYVal(xm, ym);
-            char variant = (val & 0x03);
-            if (variant && val >= 92 && val <= 126)
-                TileArray[offset++] = (((val / 4) - 23) * 2 + 79 + variant) * 2;
-            else
-                TileArray[offset++] = (val & 0xFC) >> 1;
-            // if it's an I and not up against the edge of the map,
-            if (val == 0xB8 && xm > 0 && xm < gCurMapSize - 1 && ym > 0) {   // letter I or Door
-                // and the item left of it is not a letter
-                unsigned char left = GetXYVal(xm - 1, ym);
-                if (left < 0x98 || left > 0xE4 || left == 0xB8) {
-                    // and the item right of it is not a letter
-                    unsigned char right = GetXYVal(xm + 1, ym);
-                    if (right < 0x98 || right > 0xE4 || right == 0xB8) {
-                        // and the item above it is not a letter, turn it into a door.
-                        unsigned char above = GetXYVal(xm, ym - 1);
-                        if (above < 0x98 || above > 0xE4)
-                            TileArray[offset - 1] = 0x5D;    // 0x5C normally for I
-                    }
+/* One map row of the window into TileArray.  xm, ym are the original's
+   unsigned char coordinates (x - 5 can wrap to 251..255). */
+static void MapRow(u8 *dst, u8 xm, u8 ym) {
+    short size = gCurMapSize;
+    const u8 *row;
+    u8 n, val, variant;
+    Boolean edge = Party[3] != 0;   /* towns etc.: outside the map is 0x04 */
+
+    if (ym >= size) {
+        if (edge) {
+            for (n = 0; n < 11; n++)
+                dst[n] = 0x04 >> 1;
+            return;
+        }
+        ym = MapConstrain(ym);
+    }
+    row = Map + (u16)ym * size;
+    for (n = 0; n < 11; n++, xm++) {
+        if (xm < size)
+            val = row[xm];
+        else if (edge)
+            val = 0x04;
+        else
+            val = row[MapConstrain(xm)];
+        variant = val & 0x03;
+        if (variant && val >= 92 && val <= 126)
+            dst[n] = (((val / 4) - 23) * 2 + 79 + variant) * 2;
+        else
+            dst[n] = (val & 0xFC) >> 1;
+        // if it's an I and not up against the edge of the map,
+        if (val == 0xB8 && xm > 0 && xm < size - 1 && ym > 0) {   // letter I or Door
+            // and the item left of it is not a letter
+            unsigned char left = GetXYVal(xm - 1, ym);
+            if (left < 0x98 || left > 0xE4 || left == 0xB8) {
+                // and the item right of it is not a letter
+                unsigned char right = GetXYVal(xm + 1, ym);
+                if (right < 0x98 || right > 0xE4 || right == 0xB8) {
+                    // and the item above it is not a letter, turn it into a door.
+                    unsigned char above = GetXYVal(xm, ym - 1);
+                    if (above < 0x98 || above > 0xE4)
+                        dst[n] = 0x5D;    // 0x5C normally for I
                 }
             }
-            numx--;
         }
-        numy--;
     }
-    Boolean flag1 = FALSE;
-    offset = 120;
-    xm = 10;
-    ym = 10;
-    while (ym < 11) {
-        if (!flag1) {
-            xt = xm;
-            yt = ym;
-            offset2 = offset;
-        }
-        value = offset2 + xhide[xt] + yhide[yt];
-        if (value != 0x3C) {
-            offset2 = value;
-            value = TileArray[offset2];
-            flag1 = FALSE;
-            if ((value == 6) || (value == 8) || (value == 0x46) || (value == 0x48)) {
-                TileArray[offset] = 0x48; /* Void */
-            } else {
-                xt = xt + xhide[xt];
-                yt = yt + xhide[yt];
-                flag1 = TRUE;
-            }
-        } else {
-            flag1 = FALSE;
-        }
-        if (!flag1) {
-            offset--;
-            xm--;
-            if (xm > 10) {
-                xm = 10;
-                ym--;
-                TickCount();
+}
+
+void DrawMap(unsigned short x, unsigned short y) {
+    u8 n, pos, i, end, t;
+
+#ifdef PROF
+    if (phOn)
+        phSum[13]++;
+#endif
+    if (!sLosStart[121])
+        LosInit();
+    for (n = 0; n < 11; n++) {
+        TickCount();    /* keep the keyboard polled */
+        MapRow(TileArray + n * 11, x - 5, y - 5 + n);
+    }
+    PH_END(4);
+    /* a square is hidden (void) if anything between it and the party is
+       water, mountains or forest-blocking (tile 6, 8, 0x46, 0x48) */
+    for (pos = 0; pos < 121; pos++) {
+        end = sLosStart[pos + 1];
+        for (i = sLosStart[pos]; i < end; i++) {
+            t = TileArray[sLosPath[i]];
+            if (t == 6 || t == 8 || t == 0x46 || t == 0x48) {
+                TileArray[pos] = 0x48; /* Void */
+                break;
             }
         }
     }
     stx = x - 5;
     sty = y - 5;
+    PH_END(5);
     DrawTiles();
 }
 
@@ -186,6 +210,10 @@ void DrawTiles(void) {
 
     if (gDone || sImageUp || Party[3] == 1)
         return;
+#ifdef PROF
+    if (phOn)
+        phSum[12]++;
+#endif
     if (!gMapMode)
         map_tile_mode();
     for (i = 0; i < 121; i++) {
@@ -215,7 +243,9 @@ void DrawTiles(void) {
                 frames[CharY[mon] * 11 + CharX[mon]] = TileFrame(CharTile[mon]);
         }
     }
+    PH_END(6);
     map_draw_frames(frames);
+    PH_END(7);
 }
 
 void HideMonsters(void) {

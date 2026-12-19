@@ -388,6 +388,11 @@ void kb_poll(void) {
     }
 }
 
+/* a key is waiting in the queue */
+u8 kb_ready(void) {
+    return kbHead != kbTail;
+}
+
 u8 kb_get(void) {
     u8 k;
     u16 t;
