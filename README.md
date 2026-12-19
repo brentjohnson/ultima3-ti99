@@ -1,3 +1,8 @@
+> **TI-99/4A port:** this fork adds a port of the game to the TI-99/4A as a cartridge.
+> See [`ti99/`](ti99/) for how to build and play it, or download the ROM from the
+> [latest release](https://github.com/brentjohnson/ultima3-ti99/releases/latest).
+> Everything below is the original README.
+
 # LairWare's Ultima III
 
 This started out as an unofficial fan remake of the original 1983 Apple II game from Origin Systems.  Origin had made official Mac ports of a few older Ultima games, but these were all monochrome.  My remake was originally implemented in Think C for 1990s-era color Macintosh computers on Motorola processors running Mac OS 7.  I really liked how it was turning out, so I managed to get ahold of Richard Garriott over AOL and he liked it enough to give me permission to release it officially sometime in 1994 or 1995.
