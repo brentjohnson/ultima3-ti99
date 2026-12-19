@@ -688,7 +688,7 @@ void DebugWarp(void) {
                 Monsters[i] = Monsters[i + HPMON] = 0;
             }
         }
-        UPrintWin("\010" "\nCleared\n");
+        UPrintWin("\011" "\nCleared\n");
         return;
     }
     if (Party[3] == 1 && v[0] == 9 && v[1] == 8) {    /* .980N: dungeon level N */
