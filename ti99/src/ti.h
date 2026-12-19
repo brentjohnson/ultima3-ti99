@@ -111,6 +111,8 @@ void GetPString(unsigned char *dst, u16 array, u16 index);
 void PlaySfx(u16 which);
 void sound_update(void);
 void sound_off(void);
+void music_update(void);
+extern u8 gMusicOn;
 extern u8 gSoundOn;
 
 #endif

@@ -339,16 +339,20 @@ void OptionsMenu(void) {
     while (1) {
         ClearBottom();
         CenterMessage(32, 11);
-        UPrint("\026" "S) Sound effects:     ", 9, 14);
-        UPrint(gSoundOn ? "\003" "ON " : "\003" "OFF", 27, 14);
-        UPrint("\026" "C) Combat:            ", 9, 16);
-        UPrint(gAutoCombatPref ? "\006" "AUTO  " : "\006" "MANUAL", 27, 16);
-        UPrint("\026" "M) Back to main menu  ", 9, 18);
+        UPrint("\026" "S) Sound effects:     ", 9, 13);
+        UPrint(gSoundOn ? "\003" "ON " : "\003" "OFF", 27, 13);
+        UPrint("\026" "U) Music:             ", 9, 15);
+        UPrint(gMusicOn ? "\003" "ON " : "\003" "OFF", 27, 15);
+        UPrint("\026" "C) Combat:            ", 9, 17);
+        UPrint(gAutoCombatPref ? "\006" "AUTO  " : "\006" "MANUAL", 27, 17);
+        UPrint("\026" "M) Back to main menu  ", 9, 19);
         k = WaitKeyMouse();
         if (k >= 'a')
             k -= 32;
         if (k == 'S')
             gSoundOn = !gSoundOn;
+        else if (k == 'U')
+            gMusicOn = !gMusicOn;
         else if (k == 'C')
             gAutoCombatPref = !gAutoCombatPref;
         else if (k == 'M' || k == 27)

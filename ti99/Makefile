@@ -36,7 +36,7 @@ BANK_C  := $(PLAT_C) $(GAME_C) $(GEN)/assets.c
 
 all: $(B)/ultima38.bin
 
-$(GEN)/assets.h $(GEN)/assets.c $(GEN)/databanks.bin $(GEN)/first_code_bank.txt: tools/gen_assets.py tools/ti_image.py tools/font4x8.py
+$(GEN)/assets.h $(GEN)/assets.c $(GEN)/databanks.bin $(GEN)/first_code_bank.txt: tools/gen_assets.py tools/gen_music.py tools/ti_image.py tools/font4x8.py
 	$(PY) tools/gen_assets.py $(GEN)
 
 $(B)/s/%.s: src/%.c src/*.h $(GEN)/assets.h

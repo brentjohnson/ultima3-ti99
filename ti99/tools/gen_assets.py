@@ -8,6 +8,7 @@ writes, into the output directory:
   assets.c       - small lookup tables (kept in RAM)
 """
 import os
+import gen_music
 import struct
 import sys
 import plistlib
@@ -227,6 +228,17 @@ def main():
     hdr.append('extern const RomPic areaPics[%d];' % len(images))
     for i, (name, _) in enumerate(images):
         hdr.append('#define AREAPIC_%s %d' % (name.upper(), i))
+
+    # Music (tools/gen_music.py)
+    rows = []
+    for num, stream in gen_music.all_songs(ROOT):
+        if stream is None:
+            rows.append('{0, 0}')
+        else:
+            bank, addr = pk.add(stream)
+            rows.append('{%d, 0x%04X}' % (bank, addr))
+    hdr.append('#define SONG_COUNT %d' % len(rows))
+    hdr.append('#define SONG_TABLE {%s}' % ', '.join(rows))
 
     nbanks = len(pk.banks)
     hdr.append('')

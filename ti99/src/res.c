@@ -254,6 +254,7 @@ u16 TickCount(void) {
     if (VDPSTA & 0x80) {
         gTicks++;
         sound_update();
+        music_update();
         kb_poll();
     }
     return gTicks;

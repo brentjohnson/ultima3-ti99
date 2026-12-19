@@ -78,12 +78,13 @@ Tools needed:
 | `src/lowlevel.asm` | VDP and keyboard access, 9901 timer (profiler) |
 | `src/dsr.asm` | minimal DSRLNK for disk files |
 | `src/res.c` | resident runtime: keyboard (with a queue latched every frame), timing, ROM resource access, strings |
-| `src/sound.c` | sound effects on the SN76489 |
+| `src/sound.c` | sound effects and the music player for the SN76489 |
 | `src/tigfx.c` | graphics: bitmap mode, the 11×11 tile map (with per-third pattern caching), text in 5/6/8 pixel fonts, lines, mini map |
 | `src/game/*.c` | the game, imported from `../Sources` by `tools/import_src.py` and adapted by hand |
 | `src/game/u3ui.c` | TI versions of the Mac dialogs: options, character stats, splash |
 | `src/game/u3save.c` | saving and loading on DSK1 |
 | `tools/gen_assets.py` | converts maps, tiles, text, monsters and title images into cartridge data banks |
+| `tools/gen_music.py` | converts the Mac version's QuickTime music (`Resources/Music/Song_*.mov`) into note streams for the three tone channels and the noise channel |
 | `toolchain/*.patch` | the TMS9900 gcc changes described above |
 | `tools/bankify.py` | gives each function its own section, packs them into 8 KiB banks, and generates the call stubs |
 
@@ -99,7 +100,7 @@ Select the cartridge from the TI menu, press SPACE at the title.
 
 * **Main menu**: `R` return to the demo, `O` organise a party (create,
   examine, form, disperse, terminate), `J` journey onward, `A` options
-  (sound on/off, automatic or manual combat).
+  (sound effects on/off, music on/off, automatic or manual combat).
 * **Moving**: `8`/`2`/`4`/`6` or FCTN+E/X/S/D (arrows); `7`/`9`/`1`/`3`
   diagonals.  In dungeons `8` advances, `2` retreats, `4`/`6` turn.
 * **Commands**: the letter keys, as in the original (`A`ttack, `B`oard,
@@ -117,7 +118,12 @@ on DSK1 is loaded automatically.
 * Graphics are redrawn for the 256×192 TMS9918A screen: 16×16 tiles, an
   11×11 map window, a side panel in a 5 pixel font, line-drawn dungeons, and
   colours limited to two per 8 pixels.
-* Music is not played; sound effects are short tone/noise sweeps.
+* Music: the Mac version's ten songs, played on the sound chip's three
+  square-wave channels (songs with four or five notes at once keep the
+  melody and bass and drop an inner voice; notes below 110 Hz move up an
+  octave).  Song 8's drum part is played on the noise channel.  A sound
+  effect takes over one music channel while it plays.
+* Sound effects are short tone/noise sweeps, not the Mac's samples.
 * The Mac-only "new" interface (mouse, preferences window, Diorama, the
   character editor) is left out; the classic Apple II-style interface is
   used throughout.
