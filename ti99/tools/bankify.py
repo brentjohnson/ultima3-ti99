@@ -141,11 +141,26 @@ class AsmFile:
         return name
 
 
-def rewrite_line(ln, fn, target_ok):
-    """Rewrite function references in one line.  fn(name)->(mangled, needs_tb)"""
+CALL_AT = re.compile(r'^\s*(bl|b)\s+@([A-Za-z_][\w$.]*)\s*$')
+
+
+def rewrite_line(ln, fn, target_ok, inline=None):
+    """Rewrite function references in one line.  fn(name)->(mangled, needs_tb)
+
+    inline(name) gives the bank of a banked callee that a call in ROM can
+    reach with the bank and address placed after the call (no RAM stub),
+    or None."""
     s = ln.strip()
     if not s:
         return ln
+    m = CALL_AT.match(ln) if inline else None
+    if m:
+        bank = inline(m.group(2))
+        if bank is not None:
+            name = fn(m.group(2), False)[0]
+            if m.group(1) == 'bl':
+                return '\tbl   @__trampc\n\tdata %s, %s' % (bank, name)
+            return '\tmov  r11, r12\n\tbl   @__tramp\n\tdata %s, %s' % (bank, name)
     if re.match(r'(\.size|\.type)\s', s):
         # keep names in sync with mangling
         return IDENT.sub(lambda m: fn(m.group(0), True)[0], ln)
@@ -212,6 +227,8 @@ def main():
                     sys.exit('duplicate function %s in %s' % (key, f.path))
                 gfuncs[key] = (f, c)
 
+    noinline = set()
+
     def emit(f, assign):
         """Produce transformed assembly text for file f."""
         out = list(f.deflines)
@@ -238,6 +255,20 @@ def main():
                 return mangled, True
             return fn
 
+        def inline_for(cur_bank):
+            if f.resident:
+                return None
+
+            def inl(name):
+                mangled = f.mangle(name) if name in f.statics else name
+                if mangled not in gfuncs or gfuncs[mangled][0].resident:
+                    return None
+                if not assign:
+                    return '0'              # sizing pass: assume every call crosses
+                tb = gfuncs[mangled][1].bank
+                return None if tb == cur_bank else str(tb)
+            return inl
+
         def target_ok_for(cur_bank):
             def ok(name):
                 mangled = f.mangle(name) if name in f.statics else name
@@ -257,10 +288,11 @@ def main():
                 out.append('\teven')
                 fn = make_fn(bank if not f.resident else 'R')
                 ok = target_ok_for(bank if not f.resident else 'R')
+                inl = None if (assign and f.mangle(c.name) in noinline) else inline_for(bank)
                 if c.name in f.statics:
                     out.append('\tdef\t%s' % f.mangle(c.name))
                 for ln in c.lines:
-                    out.append(rewrite_line(ln, fn, ok))
+                    out.append(rewrite_line(ln, fn, ok, inl))
             else:
                 out.append('\tdseg')
                 out.append('\teven')
@@ -321,63 +353,74 @@ def main():
             banks.setdefault(bank, []).append('.tb.%s.%s' % (f.base, f.mangle(c.name)))
     last_bank = bank
 
-    # ---- pass 2: rewrite
-    objs = []
-    needed_tb = set()
-    for f in files:
-        txt = emit(f, True)
-        needed_tb.update(re.findall(r'__tb_([A-Za-z_][\w$.]*)', txt))
-        p = os.path.join(work, f.base + '.s')
-        open(p, 'w').write(txt)
-        o = p[:-2] + '.o'
-        run([AS, p, '-o', o])
-        objs.append(o)
-
-    # stubs
-    needed_tb.add('main')
-    st = ['\tpseg', '\teven']
-    for n in sorted(needed_tb):
-        b = gfuncs[n][1].bank
-        st.append('\tdef\t__tb_%s' % n)
-        st.append('__tb_%s' % n)
-        st.append('\tmov  r11, r12')
-        st.append('\tbl   @__tramp')
-        st.append('\tdata %d, %s' % (b, n))
-    p = os.path.join(work, 'stubs.s')
-    open(p, 'w').write('\n'.join(st) + '\n')
-    run([AS, p, '-o', p[:-2] + '.o'])
-    objs.append(p[:-2] + '.o')
-
-    for a in raw_res + groups['--boot']:
-        o = os.path.join(work, os.path.basename(a) + '.o')
-        run([AS, a, '-o', o])
-        if a in groups['--boot']:
-            boot_obj = o
-        else:
+    # ---- pass 2: rewrite and link.  Inlining a call makes it longer; if
+    # that puts a short jump gcc chose out of range, that function goes
+    # back to stubs for its calls and the link is tried again.
+    while True:
+        objs = []
+        needed_tb = set()
+        for f in files:
+            txt = emit(f, True)
+            needed_tb.update(re.findall(r'__tb_([A-Za-z_][\w$.]*)', txt))
+            p = os.path.join(work, f.base + '.s')
+            open(p, 'w').write(txt)
+            o = p[:-2] + '.o'
+            run([AS, p, '-o', o])
             objs.append(o)
 
-    # ---- linker script
-    ls = []
-    ls.append('SECTIONS {')
-    ls.append('  .boot 0x6000 : AT(0) { %s(.text) }' % boot_obj)
-    ls.append('  __RES_LMA = LOADADDR(.boot) + SIZEOF(.boot);')
-    ls.append('  .res 0x2000 : AT(__RES_LMA) { __RES_START = .; *(.text) *(.text.*) . = ALIGN(2); __RES_END = .; }')
-    ls.append('  __DATA_BANK = %d;' % data_bank)
-    ls.append('  .data 0xA000 : AT(%d) { __DATA_START = .; *(.data) *(.data.*) . = ALIGN(2); __DATA_END = .; }' % (data_bank * BANK_SIZE))
-    ls.append('  .bss (NOLOAD) : { __BSS_START = .; *(.bss) *(.bss.*) *(COMMON) . = ALIGN(2); __BSS_END = .; }')
-    for b in sorted(banks):
-        ls.append('  .bank%d 0x6000 : AT(%d) {' % (b, b * BANK_SIZE))
-        for s in banks[b]:
-            ls.append('    *(%s)' % s)
-        ls.append('  }')
-    ls.append('  /DISCARD/ : { *(.comment) }')
-    ls.append('}')
-    lsp = os.path.join(work, 'link.ld')
-    open(lsp, 'w').write('\n'.join(ls) + '\n')
+        # stubs
+        needed_tb.add('main')
+        st = ['\tpseg', '\teven']
+        for n in sorted(needed_tb):
+            b = gfuncs[n][1].bank
+            st.append('\tdef\t__tb_%s' % n)
+            st.append('__tb_%s' % n)
+            st.append('\tmov  r11, r12')
+            st.append('\tbl   @__tramp')
+            st.append('\tdata %d, %s' % (b, n))
+        p = os.path.join(work, 'stubs.s')
+        open(p, 'w').write('\n'.join(st) + '\n')
+        run([AS, p, '-o', p[:-2] + '.o'])
+        objs.append(p[:-2] + '.o')
 
-    elf = os.path.join(work, 'u3.elf')
-    run([LD, '--no-check-sections', '-T', lsp, '-o', elf, '-Map', os.path.join(work, 'u3.map'),
-         boot_obj] + objs + groups['--lib'])
+        for a in raw_res + groups['--boot']:
+            o = os.path.join(work, os.path.basename(a) + '.o')
+            run([AS, a, '-o', o])
+            if a in groups['--boot']:
+                boot_obj = o
+            else:
+                objs.append(o)
+
+        # ---- linker script
+        ls = []
+        ls.append('SECTIONS {')
+        ls.append('  .boot 0x6000 : AT(0) { %s(.text) }' % boot_obj)
+        ls.append('  __RES_LMA = LOADADDR(.boot) + SIZEOF(.boot);')
+        ls.append('  .res 0x2000 : AT(__RES_LMA) { __RES_START = .; *(.text) *(.text.*) . = ALIGN(2); __RES_END = .; }')
+        ls.append('  __DATA_BANK = %d;' % data_bank)
+        ls.append('  .data 0xA000 : AT(%d) { __DATA_START = .; *(.data) *(.data.*) . = ALIGN(2); __DATA_END = .; }' % (data_bank * BANK_SIZE))
+        ls.append('  .bss (NOLOAD) : { __BSS_START = .; *(.bss) *(.bss.*) *(COMMON) . = ALIGN(2); __BSS_END = .; }')
+        for b in sorted(banks):
+            ls.append('  .bank%d 0x6000 : AT(%d) {' % (b, b * BANK_SIZE))
+            for s in banks[b]:
+                ls.append('    *(%s)' % s)
+            ls.append('  }')
+        ls.append('  /DISCARD/ : { *(.comment) }')
+        ls.append('}')
+        lsp = os.path.join(work, 'link.ld')
+        open(lsp, 'w').write('\n'.join(ls) + '\n')
+
+        elf = os.path.join(work, 'u3.elf')
+        r = subprocess.run([LD, '--no-check-sections', '-T', lsp, '-o', elf, '-Map',
+                            os.path.join(work, 'u3.map'), boot_obj] + objs + groups['--lib'],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            break
+        bad = set(re.findall(r'\(\.tb\.[\w$.]+?\.([\w$.]+)\+0x[0-9a-f]+\): relocation truncated', r.stderr))
+        if not bad or bad <= noinline:
+            sys.stderr.write(r.stdout + r.stderr)
+            sys.exit(1)
+        noinline |= bad
 
     # ---- build the ROM image
     hdr = run([OBJDUMP, '-h', elf])

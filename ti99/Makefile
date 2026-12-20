@@ -23,7 +23,7 @@ PY      := python3
 
 B       := build
 GEN     := $(B)/gen
-CFLAGS  := -O2 -fno-ivopts -std=gnu99 -fno-builtin -Wall -Wno-unused -Wno-pointer-sign \
+CFLAGS  := -O2 -fno-ivopts -fno-function-cse -std=gnu99 -fno-builtin -Wall -Wno-unused -Wno-pointer-sign \
            -Wno-char-subscripts -Wno-stringop-overflow -Wno-parentheses -Isrc -I$(GEN)
 ifdef PROF
 CFLAGS  += -DPROF

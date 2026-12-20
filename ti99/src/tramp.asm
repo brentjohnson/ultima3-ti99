@@ -7,23 +7,30 @@
 #               bl   @__tramp
 #               data BANK, func
 #
+# A call in banked ROM skips the stub: "bl @__trampc" followed by
+# "data BANK, func"; a tail jump uses "mov r11, r12 / bl @__tramp" and the
+# same two words.  __tramp reads both words before it maps another bank.
+#
 # __tramp pushes the caller's return address and bank on a private stack,
 # maps the callee's bank, calls it, then restores the caller's bank.
 # Only r0 and r12 are used; both are call-clobbered in the gcc ABI, and
 # argument registers r1-r6 / return registers r1-r2 pass straight through.
 
-  def __tramp, __tsave, __tsp, curBank, bank_select, __tstack
+  def __tramp, __trampc, __tsave, __tsp, curBank, bank_select, __tstack
 
+__trampc:
+  mov  r11, r12
+  c    *r12+, *r12+       # return address is after the two data words
 __tramp:
   mov  @__tsp, r0
   mov  r12, *r0+          # caller return address (stub put it in r12)
   mov  @curBank, *r0+
   mov  r0, @__tsp
   mov  *r11+, r12
+  mov  *r11, r0           # callee address, read before the bank changes
   mov  r12, @curBank
   a    r12, r12
   clr  @>6000(r12)
-  mov  *r11, r0
   bl   *r0
   mov  @__tsp, r0
   dect r0

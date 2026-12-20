@@ -95,12 +95,17 @@ Tools needed:
 | `tools/gen_assets.py` | converts maps, tiles, text, monsters and title images into cartridge data banks |
 | `tools/gen_music.py` | converts the Mac version's QuickTime music (`Resources/Music/Song_*.mov`) into note streams for the three tone channels and the noise channel |
 | `toolchain/*.patch` | the TMS9900 gcc changes described above |
-| `tools/bankify.py` | gives each function its own section, packs them into 8 KiB banks, and generates the call stubs |
+| `tools/bankify.py` | gives each function its own section, packs them into 8 KiB banks, and routes calls between banks through the trampoline |
 
 Memory: data banks 1-21 hold the converted resources and bank 22 the
-initialised RAM image; the code is in banks 23-34.  The resident runtime
+initialised RAM image; the code is in banks 23-36.  The resident runtime
 runs from low RAM (`>2000`); data, bss and the stack are in high RAM
-(`>A000-FFFF`).  VDP RAM holds a bitmap screen: patterns at `>0000`, colours
+(`>A000-FFFF`).  A call to a function in another bank is written as
+`bl @__trampc` followed by the callee's bank and address, so it needs no
+RAM; only functions used through a pointer, or called from resident code,
+get a 10-byte stub in low RAM.  The code is compiled with
+`-fno-function-cse` so that calls stay in that direct form.  About 2.5 KiB
+of low RAM is free.  VDP RAM holds a bitmap screen: patterns at `>0000`, colours
 at `>2000`, names at `>1800`.
 
 ## Playing
