@@ -80,9 +80,54 @@ def to_cells(pat, col, cells_w, cells_h):
     return bytes(p), bytes(c)
 
 
+def _canonical_rows(pat, col):
+    """Give the rows of a tile one colour pair in one order where they can.
+
+    The water, lava and other animated tiles are redrawn by writing pattern
+    bytes and then colour bytes.  If one row is stored as blue-on-black and
+    the next as black-on-blue, the moment between the two writes shows
+    solid blue bars.  With the same pair and order in every row, a scroll
+    only changes patterns.  Pixels look exactly the same as before."""
+    h, w = pat.shape
+    rows = [(y, x) for y in range(h) for x in range(w)]
+    pairs = {}
+    count = {}
+    for y, x in rows:
+        fg, bg = col[y, x] >> 4, col[y, x] & 15
+        on = bin(int(pat[y, x])).count('1')
+        count[fg] = count.get(fg, 0) + on
+        count[bg] = count.get(bg, 0) + 8 - on
+        if fg != bg:
+            k = (min(fg, bg), max(fg, bg))
+            pairs[k] = pairs.get(k, 0) + 1
+    if not pairs:
+        return pat, col
+    a, b = max(pairs, key=pairs.get)
+    # the rarer colour is the foreground, so empty rows have pattern 0
+    fg, bg = (a, b) if count.get(a, 0) <= count.get(b, 0) else (b, a)
+    pat, col = pat.copy(), col.copy()
+    for y, x in rows:
+        f, g = col[y, x] >> 4, col[y, x] & 15
+        p = int(pat[y, x])
+        if f == g:                              # one colour across the row
+            if f == fg:
+                p = 0xFF
+            elif f == bg:
+                p = 0
+            else:
+                continue
+        elif (f, g) == (bg, fg):
+            p ^= 0xFF
+        elif (f, g) != (fg, bg):
+            continue
+        pat[y, x] = p
+        col[y, x] = (fg << 4) | bg
+    return pat, col
+
+
 def convert_tile16(tile):
     """16x16 tile -> 128 bytes: patterns TL,TR,BL,BR then colours in the same order."""
-    pat, col = convert(tile, dither=False)
+    pat, col = _canonical_rows(*convert(tile, dither=False))
     p = bytearray()
     c = bytearray()
     for cy in range(2):
@@ -90,7 +135,6 @@ def convert_tile16(tile):
             for r in range(8):
                 p.append(int(pat[cy * 8 + r, cx]))
                 c.append(int(col[cy * 8 + r, cx]))
-    # Make sure an all-black background really is black (colour 1) not transparent
     return bytes(p) + bytes(c)
 
 
