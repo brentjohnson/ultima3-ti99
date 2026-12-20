@@ -104,17 +104,89 @@ def _fit(im, w, h, bg=(0, 0, 0)):
     return out
 
 
+def _exodus_labels(path, w, h):
+    """Redraw the shaded 3D EXODUS artwork as flat TI colours: green faces,
+    a light yellow rim and a red extrusion.  Converting the shading directly
+    leaves speckles and colour clash; flat regions convert cleanly."""
+    hsv = np.asarray(Image.open(path).convert('HSV')).astype(int)
+    hue, val = hsv[..., 0], hsv[..., 2]
+    lit = val > 40
+    cls = np.ones(hue.shape, int)                       # black
+    cls[lit & (hue >= 55) & (hue < 115)] = 2            # face: medium green
+    cls[lit & (hue >= 20) & (hue < 55)] = 11            # rim: light yellow
+    red = lit & (hue < 20)
+    cls[red] = 6                                        # extrusion: dark red
+    cls[red & (val >= 170)] = 8                         # its lit parts
+    # Shrink by area coverage; the thin rim gets extra weight to stay whole
+    weights = {1: 1.0, 2: 1.0, 11: 1.3, 6: 1.0, 8: 0.8}
+    keys = list(weights)
+    cov = [np.asarray(Image.fromarray(((cls == c) * 255).astype(np.uint8))
+                      .resize((w, h), Image.BOX), float) * weights[c] for c in keys]
+    lab = np.array(keys)[np.stack(cov).argmax(0)]
+    # Clean up: lava specks of yellow inside the red, and black crack or
+    # lava specks inside green or red areas
+    pad = np.pad(lab, 1, constant_values=1)
+    for y in range(h):
+        for x in range(w):
+            nb = pad[y:y + 3, x:x + 3]
+            redn = ((nb == 6) | (nb == 8)).sum()
+            if lab[y, x] == 11 and not (nb == 2).any() and redn >= 3:
+                lab[y, x] = 6
+            elif lab[y, x] == 1 and (nb == 2).sum() >= 5:
+                lab[y, x] = 2
+            elif lab[y, x] == 1 and redn >= 5:
+                lab[y, x] = 6
+    return lab
+
+
+def convert_indexed(idx):
+    """Convert an image already in palette indices.  Each 8-pixel span only
+    takes colours that appear in it, so no in-between colour shows up where
+    three colours meet; green and black are kept before rim or red."""
+    h, w = idx.shape
+    wt = np.ones(16)
+    wt[1], wt[2] = 1.2, 1.5
+    pat = np.zeros((h, w // 8), dtype=np.uint8)
+    col = np.zeros((h, w // 8), dtype=np.uint8)
+    for y in range(h):
+        for sx in range(0, w, 8):
+            seg = idx[y, sx:sx + 8]
+            cs = sorted(set(seg.tolist()))
+            if len(cs) == 1:
+                pat[y, sx // 8] = 0
+                col[y, sx // 8] = (cs[0] << 4) | cs[0]
+                continue
+            best = None
+            for i, a in enumerate(cs):
+                for b in cs[i + 1:]:
+                    da = ((PALETTE[seg] - PALETTE[a]) ** 2).sum(1) * wt[seg]
+                    db = ((PALETTE[seg] - PALETTE[b]) ** 2).sum(1) * wt[seg]
+                    err = np.minimum(da, db).sum()
+                    if best is None or err < best[0]:
+                        best = (err, a, b, da <= db)
+            _, a, b, use_a = best
+            byte = 0
+            for i in range(8):
+                if use_a[i]:
+                    byte |= 0x80 >> i
+            pat[y, sx // 8] = byte
+            col[y, sx // 8] = (a << 4) | b
+    return pat, col
+
+
 def title_screen(root):
     """Full screen title: EXODUS across the top (rows 0-9, also used alone
     as the menu header) and the Ultima III logo below it (rows 10-15)."""
     img = os.path.join(root, 'Images')
-    canvas = Image.new('RGB', (256, 192), (0, 0, 0))
-    ex = _fit(Image.open(os.path.join(img, 'Exodus.png')), 240, 68)
-    canvas.paste(ex, (8, 8))
+    top = np.ones((80, 256), int)
+    # 240x68 placed 5 pixels in gives the least colour clash at span edges
+    top[6:74, 5:245] = _exodus_labels(os.path.join(img, 'Exodus.png'), 240, 68)
+    tpat, tcol = convert_indexed(top)
+    canvas = Image.new('RGB', (256, 112), (0, 0, 0))
     logo = _fit(Image.open(os.path.join(img, 'UltimaLogo.png')), 208, 44)
-    canvas.paste(logo, (24, 82))
-    pat, col = convert(canvas, dither=False)
-    return to_cells(pat, col, 32, 24)
+    canvas.paste(logo, (24, 2))
+    bpat, bcol = convert(canvas, dither=False)
+    return to_cells(np.vstack([tpat, bpat]), np.vstack([tcol, bcol]), 32, 24)
 
 
 AREA_IMAGES = [('shrine', 'Shrine.jpg'), ('fountain', 'Fountain.jpg'),
